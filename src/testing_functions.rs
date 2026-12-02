@@ -14,9 +14,10 @@ use crate::{
     write_files,
 };
 
-pub const GRUPOS: [(&str, &str, &str); 2] = [
+pub const GRUPOS: [(&str, &str, &str); 3] = [
     ("tradicionales", "test_data", "maps"),
-    ("laberintos", "maze_scen", "maps"), // si separas los .map de laberintos, cambia "maps" por esa carpeta
+    ("laberintos", "maze_scen", "maps"),
+    ("terrain", "terrain_scen", "maps"),
 ];
 
 pub fn carpetas_grupo(grupo: &str) -> (&'static str, &'static str) {
