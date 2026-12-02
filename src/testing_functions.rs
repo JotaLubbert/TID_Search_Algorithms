@@ -34,15 +34,21 @@ fn paso_de(coleccion: &str) -> usize {
     MUESTREO.iter().find(|(nombre, _)| *nombre == coleccion).map_or(1, |&(_, paso)| paso)
 }
 
-//cuántas veces se corre todo y dónde queda cada cosa (ver write_files.rs):
+//qué corridas se hacen, en orden, y dónde queda cada cosa (ver write_files.rs):
 //- test_result/busquedas: lo que no cambia entre corridas (camino, expansiones, memoria). Lo escribe
-//  la corrida 1
-//- test_result/corrida_k: los tiempos de la corrida k. La primera es completa (tiempo total y tiempo
-//  de la open con cronómetro); las demás repiten solo la búsqueda limpia, para promediar el tiempo
-//  total entre corridas
-const CORRIDAS: usize = 3;
+//  una corrida Completa
+//- test_result/<carpeta>: los tiempos de esa corrida. Completa = tiempo total y tiempo de la open con
+//  cronómetro; SoloBusqueda = solo el tiempo total de la búsqueda limpia
+//Del 26 al 30 de noviembre se corrieron ("corrida_1", Completa), ("corrida_2", SoloBusqueda) y
+//("corrida_3", SoloBusqueda), pero con dos copias del programa en paralelo, así que sus tiempos se
+//midieron compitiendo por la CPU. El 30 de noviembre se empezó ("limpia", SoloBusqueda) con una sola
+//copia y se detuvo a propósito tras 9 mapas. Para tener el tiempo total y el de la open a tiempo para
+//el informe, se corre una sola pasada con cronómetro por búsqueda (Modo::Cronometrada)
+const CORRIDAS: &[(&str, Modo)] = &[("cronometrada", Modo::Cronometrada)];
 const RESULTADOS: &str = "test_result";
 const BUSQUEDAS: &str = "test_result/busquedas";
+//mientras el programa corre, este archivo guarda su número de proceso (ver tomar_candado)
+const CANDADO: &str = "test_result/EN_CURSO";
 
 //las estructuras que se comparan, en el orden en que corren en cada escenario
 const ESTRUCTURAS: [&str; 6] = [
@@ -60,6 +66,9 @@ pub enum Modo {
     Completa,
     //solo la búsqueda limpia
     SoloBusqueda,
+    //solo la pasada con cronómetro: da el tiempo total (algo inflado por las lecturas del reloj) y el
+    //tiempo de la open en la misma búsqueda. No escribe busquedas
+    Cronometrada,
 }
 
 //true si a este mapa le falta algo en alguna estructura, en alguna de las `carpetas` que escribe la
@@ -135,6 +144,35 @@ fn recorrer_escenarios(map: &mut CustomMap, salida: &str, carpetas: &[String], m
 fn run_map_struct_save<OpenType>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo)
 where OpenType: OpenList,
 {
+    //una sola pasada, con cronómetro en cada operación de la open (ver Cronometrado en open_time.rs).
+    //Su tiempo total queda algo inflado por las lecturas del reloj (~16 ns por cada una), pero sale de
+    //la misma búsqueda que el tiempo de la open. SinTamanos deja fuera del tiempo el cálculo de los
+    //tamaños de la open al llegar a la meta (en el vEB recorre toda la estructura); la memoria ya
+    //está en test_result/busquedas
+    if modo == Modo::Cronometrada {
+        //la calibración va antes de empezar a contar el tiempo total
+        let reloj_ns = calibrar_reloj();
+        let star_time = Instant::now();
+        let cronometrada = a_star::<SinTamanos<Cronometrado<OpenType>>, _>(
+            stats.start,
+            stats.goal,
+            map,
+            octile_distance
+        ).unwrap();
+        let execution_time = star_time.elapsed().as_nanos();
+        let cronometro = cronometrada.open.inner();
+        write_files::escribir_tiempo(
+            format!("{salida}/{}/{destino}", OpenType::NAME),
+            escenario,
+            stats.start,
+            stats.goal,
+            cronometrada.expansions,
+            execution_time,
+            Some((cronometro.ns(), cronometro.intervalos(), reloj_ns)),
+        );
+        return;
+    }
+
     //1. búsqueda limpia, cronometrada entera: es el tiempo total (execution_time). La open va
     //envuelta en Medido, que registra el máximo de memoria que reservó (su costo no se nota en el
     //tiempo), y en SinTamanos, para que calcular sus tamaños al llegar a la meta no entre en el
@@ -199,33 +237,66 @@ where OpenType: OpenList,
     );
 }
 
-//corre las CORRIDAS completas, una después de otra. Una corrida terminada deja el archivo TERMINADA
-//en su carpeta; al relanzar el programa se salta las terminadas y sigue la que quedó a medias desde
-//el mapa en que iba
+//Impide que corran dos copias del programa a la vez sobre test_result: las dos escribirían en los
+//mismos archivos y competirían por la CPU (pasó en la corrida del 26 al 30 de noviembre). Crea
+//CANDADO con el número de proceso; si ya existe y ese proceso sigue vivo, termina el programa. Si el
+//proceso ya no existe (la copia anterior se cortó), el candado quedó huérfano y se reemplaza.
+//create_new crea el archivo solo si no existe, en un paso, así que dos copias lanzadas al mismo
+//tiempo no pueden pasar las dos
+fn tomar_candado() {
+    fs::create_dir_all(RESULTADOS).expect("no se pudo crear la carpeta de resultados");
+    for _ in 0..2 {
+        match fs::OpenOptions::new().write(true).create_new(true).open(CANDADO) {
+            Ok(mut archivo) => {
+                std::io::Write::write_all(&mut archivo, std::process::id().to_string().as_bytes())
+                    .expect("no se pudo escribir el candado");
+                return;
+            }
+            Err(_) => {
+                let pid = fs::read_to_string(CANDADO).unwrap_or_default();
+                //el proceso sigue vivo si /proc/<pid> existe y es este mismo programa (Linux)
+                let vivo = fs::read_to_string(format!("/proc/{}/comm", pid.trim()))
+                    .is_ok_and(|nombre| nombre.starts_with("SearchAlgorithm"));
+                if vivo {
+                    eprintln!("Ya hay una copia del programa corriendo (proceso {}). Si no es así, borra {CANDADO}.", pid.trim());
+                    std::process::exit(1);
+                }
+                println!("Candado huérfano del proceso {}: se reemplaza", pid.trim());
+                let _ = fs::remove_file(CANDADO);
+            }
+        }
+    }
+    panic!("no se pudo tomar el candado {CANDADO}");
+}
+
+//corre las CORRIDAS, una después de otra. Una corrida terminada deja el archivo TERMINADA en su
+//carpeta; al relanzar el programa se salta las terminadas y sigue la que quedó a medias desde el
+//mapa en que iba
 pub fn correr_corridas(map: &mut CustomMap) {
-    for k in 1..=CORRIDAS {
-        let salida = format!("{RESULTADOS}/corrida_{k}");
+    tomar_candado();
+    for &(carpeta, modo) in CORRIDAS {
+        let salida = format!("{RESULTADOS}/{carpeta}");
         let marca = format!("{salida}/TERMINADA");
         if Path::new(&marca).exists() {
-            println!("Corrida {k}: ya estaba terminada");
+            println!("Corrida {carpeta}: ya estaba terminada");
             continue;
         }
-        let modo = if k == 1 { Modo::Completa } else { Modo::SoloBusqueda };
-        println!("Corrida {k} ({modo:?}) en {salida}");
+        println!("Corrida {carpeta} ({modo:?}) en {salida}");
         let inicio = Instant::now();
         test_structur_per_map(map, &salida, modo);
         let minutos = inicio.elapsed().as_secs() / 60;
         fs::write(&marca, format!("{modo:?}, {} h {:02} min desde el último lanzamiento\n", minutos / 60, minutos % 60))
             .expect("no se pudo escribir TERMINADA");
-        println!("Corrida {k} terminada");
+        println!("Corrida {carpeta} terminada");
     }
+    let _ = fs::remove_file(CANDADO);
 }
 
 pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
     //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
     let carpetas = match modo {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-        Modo::SoloBusqueda => vec![salida.to_string()],
+        Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
     };
     recorrer_escenarios(map, salida, &carpetas, |map, stats, destino, escenario| {
         run_map_struct_save::<BinaryHeapOpen>(map, stats, destino, escenario, salida, modo);
