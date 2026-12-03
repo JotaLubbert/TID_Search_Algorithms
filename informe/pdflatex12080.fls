@@ -1,0 +1,5 @@
+PWD D:/Progra/U/TID/Informe final
+INPUT c:/Users/HP/texlive/2026/texmf.cnf
+INPUT c:/Users/HP/texlive/2026/texmf-dist/web2c/texmf.cnf
+INPUT c:/Users/HP/texlive/2026/texmf-var/web2c/pdftex/pdflatex.fmt
+INPUT informe_final.tex

@@ -1,0 +1,105 @@
+\documentclass[11pt]{standalone}
+% [Claude 1-dic] Figura nueva del informe final: medición del tiempo propio de
+% la open con cronómetro en cada operación (Cronometrado y calibrar_reloj en
+% src/open_time.rs; SinTamanos en src/memory_counter.rs; run_map_struct_save,
+% modo Cronometrada, en src/testing_functions.rs). Reemplaza a
+% grabacion_repeticion.tex, que describía la medición por resta.
+% Se compila por separado con pdfLaTeX.
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,patterns,babel}
+
+\definecolor{verdeoscuro}{RGB}{19,80,27}
+\definecolor{rojofecha}{RGB}{170,30,30}
+\begin{document}
+  \begin{tikzpicture}[
+      font=\small,
+      caja/.style={draw=black!60, rounded corners=2pt, align=center, inner sep=4pt,
+        minimum height=10mm},
+      envoltorio/.style={caja, fill=verdeoscuro!12},
+      ida/.style={-{Stealth[length=1.8mm]}, line width=0.6pt, black!70},
+      opera/.style={fill=verdeoscuro!45, draw=black!60, line width=0.4pt},
+      resto/.style={fill=black!12, draw=black!60, line width=0.4pt},
+      lectura/.style={rojofecha, line width=1.1pt},
+      llave/.style={decorate, decoration={brace, mirror, amplitude=4pt}, black!60},
+      etq/.style={font=\footnotesize, text=black!80},
+    ]
+    % Cadena de envoltorios con que corre A* en la pasada cronometrada
+    \node[caja, fill=black!5] (astar) at (0,0) {A*};
+    \node[envoltorio, right=6mm of astar] (sintam)
+      {\texttt{SinTamanos}\\[-1pt]\footnotesize devuelve 0 si A* pide\\[-2pt]\footnotesize los tamaños de la open};
+    \node[envoltorio, right=5mm of sintam] (crono)
+      {\texttt{Cronometrado}\\[-1pt]\footnotesize lee el reloj antes y\\[-2pt]\footnotesize después de cada operación};
+    \node[caja, fill=verdeoscuro!30, right=5mm of crono] (open)
+      {open real\\[-1pt]\footnotesize (una de las seis)};
+    \draw[ida] (astar) -- (sintam);
+    \draw[ida] (sintam) -- (crono);
+    \draw[ida] (crono) -- (open);
+
+    % Línea de tiempo de una búsqueda (x en unidades de 1,25 mm), centrada bajo
+    % la cadena de envoltorios: va de -24 a 88 unidades, con el centro en 32
+    \begin{scope}[shift={($(astar.west)!0.5!(open.east) + (-40mm,-26mm)$)}, x=1.25mm, y=1mm]
+      % Calibración, antes de empezar a contar el tiempo total
+      \fill[pattern=north east lines, pattern color=black!45] (-24,0) rectangle (-6,6);
+      \draw[black!60, line width=0.4pt] (-24,0) rectangle (-6,6);
+      \draw[llave] (-24,-1.5) -- (-6,-1.5)
+        node[midway, below=5pt, etq, align=center] {calibración:\\2.001 intervalos\\vacíos};
+
+      % Búsqueda: operaciones de la open (verde) y resto de A* (gris)
+      \draw[opera] (0,0) rectangle (5,6);
+      \draw[resto] (5,0) rectangle (17,6);
+      \draw[opera] (17,0) rectangle (23,6);
+      \draw[resto] (23,0) rectangle (31,6);
+      \draw[opera] (31,0) rectangle (37,6);
+      \draw[resto] (37,0) rectangle (51,6);
+      \draw[opera] (51,0) rectangle (56,6);
+      \draw[resto] (56,0) rectangle (62,6);
+      \node at (67,3) {$\cdots$};
+      \draw[opera] (72,0) rectangle (78,6);
+      \draw[resto] (78,0) rectangle (88,6);
+
+      % Lecturas del reloj: al empezar y al terminar cada operación de la open
+      \foreach \x in {0,5,17,23,31,37,51,56,72,78}
+        \draw[lectura] (\x,-1) -- (\x,7);
+
+      % Duración de cada intervalo
+      \node[etq, above] at (2.5,7) {$d_1$};
+      \node[etq, above] at (20,7) {$d_2$};
+      \node[etq, above] at (34,7) {$d_3$};
+      \node[etq, above] at (53.5,7) {$d_4$};
+      \node[etq, above] at (75,7) {$d_k$};
+
+      % Qué es cada operación
+      \node[etq, above=3.5mm, align=center] at (2.5,7) {crear\\la open};
+      \node[etq, above=3.5mm] at (20,7) {insertar};
+      \node[etq, above=3.5mm] at (34,7) {extraer};
+      \node[etq, above=3.5mm] at (53.5,7) {insertar};
+      \node[etq, above=3.5mm, align=center] at (75,7) {extraer\\la meta};
+
+      \draw[llave] (0,-1.5) -- (88,-1.5)
+        node[midway, below=5pt, etq] {tiempo total (\texttt{execution\_time})};
+
+      % Leyenda
+      \begin{scope}[shift={(-6,-21)}]
+        \draw[opera] (0,0) rectangle (4,3);
+        \node[etq, anchor=west] at (5,1.5) {operación de la open};
+        \draw[resto] (38,0) rectangle (42,3);
+        \node[etq, anchor=west] at (43,1.5) {resto de A*};
+        \draw[lectura] (64,-0.5) -- (64,3.5);
+        \node[etq, anchor=west] at (66,1.5) {lectura del reloj};
+      \end{scope}
+
+      % Cálculo del tiempo de la open
+      \node[caja, draw=rojofecha, fill=white, anchor=north, align=center, font=\footnotesize]
+        at (32,-26)
+        {$\texttt{open\_timer\_ns} = d_1 + d_2 + \cdots + d_k$, \quad $\texttt{open\_intervals} = k$\\[1pt]
+         \texttt{clock\_overhead\_ns}: promedio de la mitad central de la calibración\\[3pt]
+         \small tiempo de la open $= \texttt{open\_timer\_ns} - \texttt{open\_intervals} \cdot \texttt{clock\_overhead\_ns}$};
+    \end{scope}
+  \end{tikzpicture}
+\end{document}

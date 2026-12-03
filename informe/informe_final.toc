@@ -1,0 +1,69 @@
+\babel@toc {spanish}{}\relax 
+\contentsline {section}{\numberline {1}Introducción, planteamiento del problema y objetivos}{3}{}%
+\contentsline {subsection}{\numberline {1.1}Planteamiento del problema}{3}{}%
+\contentsline {subsection}{\numberline {1.2}Objetivos}{3}{}%
+\contentsline {paragraph}{Objetivo general.}{3}{}%
+\contentsline {paragraph}{Objetivos específicos.}{3}{}%
+\contentsline {section}{\numberline {2}Marco teórico, antecedentes y estado del arte}{4}{}%
+\contentsline {subsection}{\numberline {2.1}A* y búsqueda heurística}{4}{}%
+\contentsline {subsection}{\numberline {2.2}La lista de abiertos como cola de prioridad}{4}{}%
+\contentsline {subsection}{\numberline {2.3}Estructuras de datos para la lista de abiertos}{5}{}%
+\contentsline {subsubsection}{\numberline {2.3.1}\emph {Binary heap}}{5}{}%
+\contentsline {subsubsection}{\numberline {2.3.2}\emph {Radix heap}}{5}{}%
+\contentsline {subsubsection}{\numberline {2.3.3}Árbol de van Emde Boas}{5}{}%
+\contentsline {subsubsection}{\numberline {2.3.4}\emph {Quickheap}}{5}{}%
+\contentsline {subsection}{\numberline {2.4}Desempate en A*}{6}{}%
+\contentsline {subsection}{\numberline {2.5}Antecedentes y estado del arte}{6}{}%
+\contentsline {section}{\numberline {3}Metodología}{7}{}%
+\contentsline {subsection}{\numberline {3.1}Diseño del experimento}{7}{}%
+\contentsline {subsection}{\numberline {3.2}Implementación de A*}{7}{}%
+\contentsline {paragraph}{Corrección de $g$.}{8}{}%
+\contentsline {subsection}{\numberline {3.3}Estructuras implementadas}{8}{}%
+\contentsline {paragraph}{BinaryHeap.}{9}{}%
+\contentsline {paragraph}{RadixHeap.}{9}{}%
+\contentsline {paragraph}{RadixAltRound.}{9}{}%
+\contentsline {paragraph}{Van Emde Boas.}{9}{}%
+\contentsline {paragraph}{QuickHeap.}{9}{}%
+\contentsline {paragraph}{QuickHeapScalar.}{9}{}%
+\contentsline {subsection}{\numberline {3.4}Clave entera y desempate unificado}{9}{}%
+\contentsline {paragraph}{Por qué no la regla habitual.}{10}{}%
+\contentsline {paragraph}{Por qué se eligió LIFO.}{10}{}%
+\contentsline {subsection}{\numberline {3.5}Mapas y escenarios}{10}{}%
+\contentsline {subsection}{\numberline {3.6}Mediciones}{11}{}%
+\contentsline {paragraph}{Corridas.}{11}{}%
+\contentsline {paragraph}{Tiempo total.}{11}{}%
+\contentsline {paragraph}{Tiempo propio de la open.}{11}{}%
+\contentsline {paragraph}{Medición por resta.}{12}{}%
+\contentsline {paragraph}{Efecto del cronómetro en el tiempo total.}{12}{}%
+\contentsline {paragraph}{Memoria de la open.}{12}{}%
+\contentsline {paragraph}{Equipo y protocolo.}{12}{}%
+\contentsline {subsection}{\numberline {3.7}Análisis}{12}{}%
+\contentsline {paragraph}{Verificación.}{12}{}%
+\contentsline {paragraph}{Comparación pareada.}{13}{}%
+\contentsline {paragraph}{Tiempo de la open.}{13}{}%
+\contentsline {section}{\numberline {4}Resultados y análisis}{16}{}%
+\contentsline {subsection}{\numberline {4.1}Validación de las búsquedas}{16}{}%
+\contentsline {subsection}{\numberline {4.2}Tiempo total}{16}{}%
+\contentsline {subsubsection}{\numberline {4.2.1}Todas las búsquedas}{16}{}%
+\contentsline {subsubsection}{\numberline {4.2.2}Por colección}{16}{}%
+\contentsline {subsubsection}{\numberline {4.2.3}Según el largo del camino}{16}{}%
+\contentsline {subsection}{\numberline {4.3}Tiempo de la open}{17}{}%
+\contentsline {subsubsection}{\numberline {4.3.1}Tiempo absoluto y fracción del total}{17}{}%
+\contentsline {subsubsection}{\numberline {4.3.2}Por operación y por colección}{17}{}%
+\contentsline {paragraph}{Efecto de las instrucciones vectoriales.}{17}{}%
+\contentsline {subsection}{\numberline {4.4}Memoria}{17}{}%
+\contentsline {subsection}{\numberline {4.5}Efecto del cronómetro}{18}{}%
+\contentsline {section}{\numberline {5}Discusión y conclusiones}{22}{}%
+\contentsline {subsection}{\numberline {5.1}Respuesta a la pregunta de investigación}{22}{}%
+\contentsline {subsection}{\numberline {5.2}Interpretación por estructura}{22}{}%
+\contentsline {paragraph}{BinaryHeap.}{22}{}%
+\contentsline {paragraph}{RadixHeap y RadixAltRound.}{22}{}%
+\contentsline {paragraph}{vEB.}{22}{}%
+\contentsline {paragraph}{QuickHeap y QuickHeapScalar.}{22}{}%
+\contentsline {paragraph}{Contraste con trabajos previos.}{22}{}%
+\contentsline {paragraph}{Relación con lo esperado.}{23}{}%
+\contentsline {paragraph}{Memoria.}{23}{}%
+\contentsline {subsection}{\numberline {5.3}Limitaciones}{23}{}%
+\contentsline {paragraph}{El cronómetro altera lo que mide.}{23}{}%
+\contentsline {paragraph}{Una sola pasada y un solo equipo.}{23}{}%
+\contentsline {subsection}{\numberline {5.4}Conclusiones}{23}{}%

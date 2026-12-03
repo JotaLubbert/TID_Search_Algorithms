@@ -1,0 +1,372 @@
+\FloatBarrier % [Claude 2-dic] geometría: barrera para que las tablas y figuras de Metodología queden antes de Resultados.
+% ==================================================================
+\section{Resultados y análisis}\label{sec:resultados}
+% ==================================================================
+% [Claude 1-dic] Sección armada sin cifras: cada dato pendiente va en \falta{...}
+% y cada tabla o figura indica en un comentario de qué CSV o gráfico de
+% contrast-data.py sale. Las carpetas de los análisis son
+% generated_output/comparacion/{General,DragonAges,Starcraft}/.
+% Tiempo de la open por búsqueda = open_timer_ns - open_intervals * clock_overhead_ns.
+
+% [Claude 1-dic] Recuadro que ocupa el lugar de una figura que todavía no existe.
+% Al tener el PNG, reemplazar \figurapendiente{...}{...} por
+% \includegraphics[width=\textwidth]{figuras/<archivo>.png}.
+\providecommand{\figurapendiente}[2]{%
+  \fbox{\parbox[c][#2][c]{0.92\textwidth}{\centering\falta{FIGURA: #1}}}}
+% [Claude 1-dic] Signo % sin el espacio fino que babel-spanish pone antes de \%,
+% para los encabezados «(%)», donde no hay número delante.
+\providecommand{\porciento}{{\spanishplainpercent\%}}
+
+% [Claude 1-dic] Párrafo de entrada: de dónde sale cada dato de la sección.
+% [Claude 2-dic] 10 mapas de DragonAges (9 completos y brc204d a medias), no 9.
+% [Claude 2-dic] recorte2: párrafo de entrada reducido a dos corridas; la pasada limpia se describe solo en 4.5.
+Los resultados salen de la pasada cronometrada (tiempo total y tiempo de la open) y de la corrida de memoria (memoria, expansiones y costos de los caminos), descritas en la sección~\ref{sec:mediciones}. Se presentan para el análisis General, que junta DragonAges y StarCraft, y para cada colección cuando difieren. Cada estructura se comparó con BinaryHeap en las mismas búsquedas, como se describe en la sección~\ref{sec:analisis}.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 4.1 Validación.
+% [Claude 2-dic] \FloatBarrier: ningún float pasa a la subsección siguiente.
+\FloatBarrier{}
+\subsection{Validación de las búsquedas}\label{sec:res-validacion}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] recorte: se quitó «Esta subsección…» y la remisión a la tabla se integró; queda el motivo de la validación.
+Si las seis estructuras resolvieron las mismas búsquedas y todas encontraron el camino óptimo, entonces, las diferencias de tiempo y de memoria de las subsecciones siguientes se deben solo a la open. % [Claude 2-dic] Cifras de validación (cifras.md, sec:res-validacion).
+% [Claude 2-dic] recorte2: los 100 \% de la tabla de validación pasan a esta frase; la tabla se fusionó en tab:res-coleccion.
+% [Claude 2-dic] integridad: la optimalidad se midió en la corrida de memoria (366.988 a 366.993 por estructura, cifras.md), no en las 367.010.
+En la corrida de memoria, entre 366.988 y 366.993 búsquedas por estructura debido a las 116 faltantes (sección~\ref{sec:mediciones}), el 100\,\% fue óptimo, con un error máximo de $3{,}3 \cdot 10^{-7}$ contra el costo del \texttt{.scen} (óptima: a lo más $10^{-6}$ de diferencia absoluta). En la pasada cronometrada, con 367.010 búsquedas por estructura, el 100\,\% tuvo las mismas expansiones que BinaryHeap. Las expansiones fueron las mismas en las dos corridas.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 4.2 Tiempo total.
+% [Claude 2-dic] \FloatBarrier: ningún float pasa a la subsección siguiente.
+\FloatBarrier
+\subsection{Tiempo total}\label{sec:res-tiempo}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] recorte: se quitó «Esta subsección…»; queda media frase con la idea.
+% [Claude 2-dic] El tiempo total principal es el corregido.
+% [Claude 2-dic] recorte2: el comentario estaba a mitad de línea y ocultaba el resto de la frase; pasó a su propia línea.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+El tiempo total utilizado es el corregido. Al de la pasada cronometrada se le restó el costo de leer el reloj en cada operación de la open, $2 \cdot \texttt{open\_intervals} \cdot \texttt{clock\_overhead\_ns}$. El tiempo sin corregir está en la sección~\ref{sec:res-cronometro}.
+
+% ..................................................................
+\subsubsection{Todas las búsquedas}\label{sec:res-tiempo-general}
+
+La Tabla~\ref{tab:res-tiempo-total} resume el tiempo total por búsqueda en el análisis General, y la Figura~\ref{fig:res-cocientes} muestra la distribución de los cocientes contra BinaryHeap. % [Claude 2-dic] Mensajes de 4.2 (cifras.md, sec:res-tiempo-general).
+% [Claude 2-dic] recorte: se quitaron 0,888, 99,7 % (0,9330/0,9329 y 15,9 %); están en la Tabla tab:res-tiempo-total.
+RadixAltRound fue la más rápida: su media fue de 27,92~ms contra 31,76~ms de BinaryHeap ($-12{,}1$\,\%). Las cinco estructuras ganaron a BinaryHeap en la mediana.
+% [Claude 2-dic] «la menos rápida» en vez de «la más lenta»: todas quedaron bajo 1× en la mediana.
+vEB fue la menos rápida de las cinco, empatada con QuickHeap en el cociente mediano (0,933).
+
+% [Claude 1-dic] Umbral de 50 µs confirmado por el autor: con búsquedas más cortas el ruido del reloj domina el cociente.
+
+% ..................................................................
+\subsubsection{Por colección}\label{sec:res-tiempo-coleccion}
+
+% [Claude 2-dic] recorte: se quitaron las dos listas de cocientes, la frase repetida de la menos rápida y las medianas de expansiones (están en tab:res-validacion).
+La Tabla~\ref{tab:res-coleccion} separa el tiempo total por colección. % [Claude 2-dic] Orden por colección (cifras.md, sec:res-tiempo-coleccion).
+El orden cambió. En StarCraft, donde las búsquedas fueron más largas (Tabla~\ref{tab:res-coleccion}), las ganancias fueron mayores y vEB pasó a quedar antes que QuickHeap; QuickHeapScalar y RadixHeap quedaron casi empatadas.
+
+% ..................................................................
+\subsubsection{Según el largo del camino}\label{sec:res-tiempo-dificultad}
+
+% [Claude 2-dic] recorte: se quitó «Esta parte…»; la idea pasa a media frase.
+Para ver si la ventaja de cada estructura depende del largo de la búsqueda, estas se separaron en tres niveles de dificultad con los terciles del \emph{bucket} de Moving AI (sección~\ref{sec:datos}). La Tabla~\ref{tab:res-tiempo-dificultad} muestra el cociente contra BinaryHeap en cada nivel, y la Figura~\ref{fig:res-tiempo-tamano-open} lo ordena según el tamaño que alcanzó la open. % [Claude 2-dic] Dificultad y tamaño de la open (cifras.md, tab:res-tiempo-dificultad y fig:res-tiempo-tamano-open).
+% [Claude 2-dic] recorte: se quitó la lista de cocientes por nivel (están en la tabla); 4.100 de 28.082 pasa del pie de figura al texto.
+De las búsquedas fáciles a las difíciles, el cociente mediano bajó en las cinco estructuras. La ventaja creció con el tamaño de la open. Con opens de hasta 128 nodos (solo 4.100 de las 28.082 búsquedas entraron al cociente, por el umbral de 50~\textmu s), vEB (1,014) y QuickHeap (1,008) fueron más lentas que BinaryHeap en la mediana, y desde 256 nodos las cinco quedaron bajo 1. Desde 65.536 nodos vEB fue la más rápida (0,817; con 131.072 nodos, 0,775 en solo 77 búsquedas).
+
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 4.3 Tiempo de la open.
+% [Claude 2-dic] \FloatBarrier: ningún float pasa a la subsección siguiente.
+\FloatBarrier
+\subsection{Tiempo de la open}\label{sec:res-open}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] recorte: se quitó el párrafo «Esta subsección…», que repetía el título y las sub-subsecciones.
+
+% ..................................................................
+\subsubsection{Tiempo absoluto y fracción del total}\label{sec:res-open-total}
+
+La Tabla~\ref{tab:res-open} muestra el tiempo de la open por búsqueda, su fracción del tiempo total y la diferencia pareada contra BinaryHeap. % [Claude 2-dic] Fracción de la open (cifras.md, sec:res-open-total).
+La open ocupó el 23,3\,\% del tiempo total de BinaryHeap, con 59,8~ns por operación, y entre 12,4\,\% (RadixAltRound) y 16,3\,\% (vEB) en las demás. Las cinco estructuras tuvieron una open más rápida que BinaryHeap, y todas las diferencias pareadas tienen un intervalo de confianza que no contiene el cero.
+
+% [Claude 2-dic] recorte2: se sacó la figura del tiempo de la open (fig:res-open); los datos están en tab:res-open.
+% [Claude 2-dic] recorte2: costo del reloj (cifras.md, clock_overhead_ns); Metodología ya no lleva estas cifras.
+El costo de un intervalo vacío (\texttt{clock\_overhead\_ns}) tuvo una mediana de 21,1~ns por búsqueda, con el 1 y el 99\,\% de las búsquedas en 17,0 y 22,4~ns, un mínimo de 14,9~ns y un máximo de 40,2~ns, del mismo orden que una operación de la open (columna «ns por operación» de la Tabla~\ref{tab:res-open}).
+
+% [Claude 2-dic] recorte: margen en una sola frase, sin la doble explicación.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+La fracción de la open en BinaryHeap (23,3\,\%) acota la mejora posible del tiempo total; RadixAltRound recuperó el 51,8\,\% de ese margen. % [Claude 2-dic] Margen p (cifras.md, sec:res-open-total).
+
+% ..................................................................
+\subsubsection{Por operación y por colección}\label{sec:res-open-operacion}
+
+La Tabla~\ref{tab:res-coleccion} separa los tiempos por colección. Esto está junto con la fracción del tiempo total. % [Claude 2-dic] ns por operación y fracción por dificultad (cifras.md, sec:res-open-operacion).
+% [Claude 2-dic] recorte: se quitaron la lista de ns por operación (en tab:res-open-coleccion), las cifras de la tendencia (en la figura) y la excepción de BinaryHeap en DragonAges.
+% [Claude 2-dic] La tendencia con la dificultad vale solo para el análisis General.
+% [Claude 2-dic] recorte2: se quitó la frase de la tendencia de la fracción con la dificultad, que solo se veía en la figura.
+
+% [Claude 2-dic] recorte2: tab:res-open-coleccion y fig:res-open-dificultad se sacaron; la tabla está en tab:res-coleccion.
+% [Claude 2-dic] recorte2: se sacaron 27,7 y 22,0 ns; están en tab:res-cronometro.
+\paragraph{Efecto de las instrucciones vectoriales.} % [Claude 2-dic] recorte: una sola frase sobre la diferencia en AVX2; se quitaron el IC ±0,00261 y los 6,01/6,05 ms (en tab:res-cronometro).
+% [Claude 2-dic] estilo: sin cambios de contenido.
+QuickHeap y QuickHeapScalar solo difieren en que QuickHeap compara cuatro claves por instrucción con AVX2. Su diferencia en el tiempo de la open mide, por tanto, lo que aportaron las instrucciones vectoriales. % [Claude 2-dic] Vectoriales (cifras.md, par:vectoriales y sec:res-cronometro).
+Sin embargo, la open de QuickHeap tardó 0,492~ms más que la de QuickHeapScalar, un 13,7\,\% más, o sea más lenta con AVX2. Esa diferencia no se puede atribuir a AVX2. El cronómetro agregó más tiempo por intervalo a QuickHeap que a QuickHeapScalar (sección~\ref{sec:res-cronometro}), y en la pasada limpia QuickHeap fue igual o algo más rápida (cociente mediano de 0,887 contra 0,891). El resultado no muestra una ventaja de AVX2.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 4.4 Memoria.
+% [Claude 2-dic] \FloatBarrier: ningún float pasa a la subsección siguiente.
+\FloatBarrier{}
+\subsection{Memoria}\label{sec:res-memoria}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] recorte: se quitó «Esta subsección…»; la comprobación del máximo queda en 2 frases sin la explicación de las dos ejecuciones (está en metodología).
+Se utilizaron tres iteraciones de la open para realizar la medida (sección~\ref{sec:mediciones}) y se las comparó con la tabla de nodos, que es igual en las seis. Solo el vEB devuelve memoria mientras busca, así que en las otras cinco el máximo debería coincidir con lo reservado al llegar a la meta; coincidió en el 100\,\% de las búsquedas de BinaryHeap, RadixHeap y RadixAltRound. % [Claude 2-dic] Comprobación peak = open_bytes (cifras.md, sec:res-memoria).
+% [Claude 2-dic] recorte2: se precisó de qué ejecuciones se trata.
+En vEB coincidió en el 29,5\,\%, porque libera memoria; en QuickHeap y QuickHeapScalar, en el 2,3 y el 2,2\,\%, porque los pivotes se eligen al azar y las dos ejecuciones de la corrida de memoria (sección~\ref{sec:mediciones}) reservaron distinto.
+
+% [Claude 2-dic] recorte: se quitaron de este párrafo las cifras que están en tab:res-memoria (medianas en KB, cocientes 0,967, 1,97 a 4,42 y totales pareados) y la lista de capacidad sin usar, resumida en un rango.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+La Tabla~\ref{tab:res-memoria} resume las tres medidas. % [Claude 2-dic] Mensajes de memoria (cifras.md, sec:res-memoria, tab:res-memoria y fig:res-memoria-dificultad).
+% [Claude 2-dic] Cociente por búsqueda, no cociente de medianas.
+% [Claude 2-dic] integridad: los cocientes de memoria por nivel no están en la Tabla 7; solo los niveles.
+BinaryHeap tuvo la menor mediana de memoria máxima, pero vEB fue la única estructura que ocupó menos que BinaryHeap en la búsqueda mediana, y su cociente mediano pareado bajó con la dificultad (1,022, 0,955 y 0,928 en los niveles fácil, medio y difícil, definidos en la Tabla~\ref{tab:res-tiempo-dificultad}). Al llegar a la meta, la mediana por búsqueda de la capacidad reservada y sin usar fue desde 34,7~KB en vEB (43,3\,\% de lo reservado) hasta 737~KB en RadixHeap (94,7\,\%).
+% [Claude 2-dic] Memoria total, open máxima más tabla de nodos (cifras.md, tab:res-memoria, memoria_extra; 366.894 búsquedas completas).
+En la búsqueda mediana, la open ocupó menos que la tabla de nodos, y cambiar de estructura movió la memoria total entre $-0{,}4$\,\% (vEB) y $+35{,}9$\,\% (RadixHeap). Pero la mediana no describe todas las búsquedas. La open máxima superó a la tabla de nodos en el 26,2\,\% de las búsquedas de RadixHeap, y en el 8,0\,\% de BinaryHeap, el 11,6\,\% de RadixAltRound, el 3,0\,\% de vEB y el 10,8\,\% de QuickHeap y de QuickHeapScalar. En RadixHeap, el percentil 90 del cociente entre la open máxima y la tabla de nodos fue de 1,482.
+
+% [Claude 2-dic] recorte2: se sacó la figura de memoria por dificultad; los cocientes del vEB por nivel quedan en el texto.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 4.5 Efecto del cronómetro.
+% [Claude 2-dic] \FloatBarrier: ningún float pasa a la subsección siguiente.
+\FloatBarrier{}
+\subsection{Efecto del cronómetro}\label{sec:res-cronometro}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] recorte: se quitó «Esta subsección…»; la muestra de la pasada limpia queda solo aquí (no en la nota de la tabla).
+Se compararon las mismas búsquedas en la pasada cronometrada y en la pasada limpia, que se corrió sin cronómetro en 10 mapas de DragonAges, 9 completos y brc204d a medias (769 de 1.460 búsquedas), con 12.799 búsquedas por estructura en las seis. Las dos pasadas se corrieron en momentos distintos, así que la diferencia incluye también la variación del equipo entre ellas.
+
+% [Claude 2-dic] recorte2: razonamiento hipotético en una frase.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+Las seis estructuras hicieron las mismas inserciones y extracciones en cada búsqueda. Si cada lectura del reloj costara lo mismo en todas, el cronómetro sumaría el mismo tiempo a las seis y los cocientes contra BinaryHeap se acercarían a 1. La Tabla~\ref{tab:res-cronometro} permite comprobarlo. % [Claude 2-dic] Efecto del cronómetro (cifras.md, tab:res-cronometro).
+% [Claude 2-dic] recorte: se quitaron 6,0–13,8 %, 15,5–30,4 ns, 8,7 y 3,3 % y el rango por mapa (están en tab:res-cronometro); se conserva 38,2 ns.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+El extra por intervalo fue menor que dos veces \texttt{clock\_overhead\_ns} (38,2~ns en esas búsquedas). La corrección restó de más. El tiempo corregido quedó bajo el limpio en las seis estructuras. Además, la pasada limpia corrió con la open envuelta en \texttt{Medido}, que la cronometrada no tiene, así que el tiempo limpio incluye ese costo.
+
+% [Claude 2-dic] §4.6: cercanía a la pasada limpia (BinaryHeap en ms) y umbral sobre tiempo corregido.
+% [Claude 2-dic] recorte2: párrafo acortado; sin el rango sin corregir (0,915 a 0,959) y con el criterio del tiempo corregido, que Metodología ya no contiene.
+% [Claude 2-dic] estilo: sin cambios de contenido.
+El cronómetro achicó las diferencias. La mediana del cociente contra BinaryHeap, por búsqueda, en las 11.672 búsquedas en que BinaryHeap tardó al menos 50~\textmu s (umbral aplicado a su tiempo corregido en la pasada cronometrada), fue de 0,849 a 0,922 en la pasada limpia y de 0,900 a 0,952 con el tiempo corregido. El orden fue el mismo, salvo QuickHeap y QuickHeapScalar, que se invirtieron. En la limpia, QuickHeap quedó antes (Tabla~\ref{tab:res-cronometro}), y en la cronometrada, con o sin corrección, QuickHeapScalar quedó antes. Se usó el tiempo corregido porque quedó más cerca del limpio que el sin corregir en los cocientes de las cinco candidatas y, en ms, en cinco de las seis estructuras; en BinaryHeap no ($+6{,}0$\,\% el sin corregir frente a $-8{,}7$\,\% el corregido). Con el cronómetro, la ventaja de las estructuras sobre BinaryHeap aparece menor que sin él, así que las diferencias reportadas tienden a subestimarla; esto se verificó solo en esos 10 mapas de DragonAges.
+
+% [Claude 1-dic] Ubica aquí las tablas y figuras pendientes de esta sección, para
+% que no pasen a la sección 5. Revisar si sigue haciendo falta con los datos reales.
+% [Claude 2-dic] Tablas y figuras de la sección agrupadas al final de su texto, en su orden (pedido del autor; APA 7: después de su primera mención).
+
+% [Claude 1-dic] Tabla de tiempo total, análisis General.
+% Fuente: comparacion/General/resumen_global.csv (tiempo_ms_mediana,
+% tiempo_vs_base_mediana); media e IC 95 %: comparacion/General/tiempo_open.csv
+% (total_ms_por_camino) o calcularlos; «más lentas»: leyenda de
+% todos_los_mapas.png («% de los caminos sobre 1×»).
+% [Claude 2-dic] Columnas de mínimo y máximo por colección (pedido del autor; generated_output/informe_v4_extremos/extremos.md).
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo total de A* por búsqueda, con las dos colecciones juntas}\label{tab:res-tiempo-total}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{@{}l r r r r r r r r r@{}}
+    \toprule
+    & & & & & & \multicolumn{2}{c}{DragonAges} & \multicolumn{2}{c}{StarCraft} \\
+    \cmidrule(lr){7-8} \cmidrule(l){9-10}
+    Estructura & \cab{Media\\(ms)} & \cab{IC 95\,\%\\(ms)} & \cab{Mediana\\(ms)} & \cab{Cociente\\mediano} & \cab{Más lentas\\que BinaryHeap\\(\porciento)} & \cab{Mín.\\(\textmu s)} & \cab{Máx.\\(ms)} & \cab{Mín.\\(\textmu s)} & \cab{Máx.\\(ms)} \\
+    \midrule
+    BinaryHeap      & 31,76 & 0,165 & 11,23 & 1 & --- & 0,324 & 122,43 & 0,318 & 588,33 \\
+    RadixHeap       & 28,20 & 0,146 & 10,00 & 0,895 & 0,32 & 0,482 & 111,46 & 0,495 & 519,08 \\
+    RadixAltRound   & 27,92 & 0,145 & 9,88 & 0,888 & 0,27 & 0,581 & 110,70 & 0,561 & 619,52 \\
+    vEB             & 29,17 & 0,150 & 10,47 & 0,933 & 15,9 & 0,384 & 116,06 & 0,370 & 524,81 \\
+    QuickHeap       & 28,98 & 0,149 & 10,40 & 0,933 & 5,2 & 0,672 & 115,28 & 0,699 & 528,85 \\
+    QuickHeapScalar & 28,05 & 0,145 & 9,98 & 0,898 & 0,66 & 0,543 & 112,43 & 0,511 & 516,91 \\
+    \bottomrule
+  \end{tabular}
+  % [Claude 2-dic] Nota: tiempo corregido.
+  % [Claude 2-dic] recorte: se quitó la remisión al tiempo sin corregir (ya está en el texto de 4.2).
+  \nota{Tiempo corregido de la pasada cronometrada, sin el costo de las lecturas del reloj. IC 95\,\%: semiancho del intervalo de confianza de la media. Cociente mediano y Más lentas: sobre las 341.008 búsquedas en que BinaryHeap tardó al menos 50~\textmu s (búsquedas comparadas); el cociente es el tiempo de la estructura dividido por el de BinaryHeap. Mín.\ y máx.: búsqueda más rápida y más lenta de cada colección, que puede ser distinta en cada estructura. $N = 367.010$ búsquedas por estructura.}
+\end{table}
+
+% [Claude 1-dic] Figura de distribuciones acumuladas de los cocientes.
+% Gráfico: plot_global de contrast-data.py, generated_output/comparacion/General/todos_los_mapas.png,
+% copiado como figuras/general_todos_los_mapas.png.
+% [Claude 2-dic] Dos paneles (tiempo y memoria máxima), sin expansiones; cada uno dividido por BinaryHeap.
+\begin{figure}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Distribución de los cocientes de tiempo y de memoria máxima contra BinaryHeap}\label{fig:res-cocientes}
+  \centering
+  \includegraphics[width=0.85\textwidth]{figuras/general_todos_los_mapas.png}
+  % [Claude 2-dic] Caption y nota con 2 paneles y memoria máxima.
+  % [Claude 2-dic] recorte: se quitó la redefinición de memoria máxima y la frase de expansiones idénticas.
+  \nota{Cada búsqueda de una estructura se dividió por la misma búsqueda con BinaryHeap, que queda como la línea vertical en $1\times$. Un punto $(x, y)$ de una curva indica que en el $y$\,\% de las búsquedas la estructura tuvo a lo más $x$ veces el valor de BinaryHeap. A la izquierda de $1\times$ la estructura gana.}
+\end{figure}
+
+% [Claude 2-dic] recorte2: tabla única que fusiona tab:res-validacion, tab:res-tiempo-coleccion y tab:res-open-coleccion.
+% Fuente: comparacion/DragonAges/ y comparacion/Starcraft/ (tiempo_open.csv, resumen_global.csv); mapas, búsquedas y expansiones: pasada cronometrada.
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo total, fracción de la open y costo por operación en cada colección}\label{tab:res-coleccion}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}l r r r r r r r r@{}}
+    \toprule
+    & \multicolumn{4}{c}{DragonAges} & \multicolumn{4}{c}{StarCraft} \\
+    \cmidrule(lr){2-5}\cmidrule(l){6-9}
+    Estructura & \cab{Media\\(ms)} & \cab{Cociente\\mediano} & \cab{Open\\(\porciento)} & \cab{ns por\\operación} & \cab{Media\\(ms)} & \cab{Cociente\\mediano} & \cab{Open\\(\porciento)} & \cab{ns por\\operación} \\
+    \midrule
+    BinaryHeap      & 10,97 & 1 & 20,9 & 54,7 & 47,06 & 1 & 23,7 & 60,7 \\
+    RadixHeap       & 10,04 & 0,910 & 13,5 & 32,3 & 41,57 & 0,885 & 13,7 & 30,9 \\
+    RadixAltRound   & 9,94 & 0,903 & 12,3 & 29,1 & 41,16 & 0,877 & 12,4 & 27,8 \\
+    vEB             & 10,71 & 0,964 & 18,3 & 46,7 & 42,76 & 0,913 & 16,0 & 37,1 \\
+    QuickHeap       & 10,33 & 0,949 & 13,7 & 33,8 & 42,70 & 0,920 & 14,1 & 32,8 \\
+    QuickHeapScalar & 10,00 & 0,914 & 12,7 & 30,4 & 41,34 & 0,885 & 12,8 & 28,7 \\
+    \midrule
+    Mapas & \multicolumn{4}{c}{156} & \multicolumn{4}{c}{75} \\
+    \cab{Búsquedas por\\estructura} & \multicolumn{4}{c}{155.620} & \multicolumn{4}{c}{211.390} \\
+    \cab{Expansiones\\(mediana)} & \multicolumn{4}{c}{5.755} & \multicolumn{4}{c}{29.751} \\
+    \bottomrule
+  \end{tabular}
+  \nota{Media y cociente mediano del tiempo total, con las definiciones de la Tabla~\ref{tab:res-tiempo-total}; Open y ns por operación, con las de la Tabla~\ref{tab:res-open}. En total fueron 231 mapas, 367.010 búsquedas por estructura y una mediana de 14.167 expansiones.}
+\end{table}
+
+% [Claude 2-dic] recorte2: se sacó la figura de tiempo por dificultad; los cocientes por nivel están en la tabla siguiente.
+% [Claude 1-dic] Tabla de tiempo por dificultad, análisis General.
+% Fuente: comparacion/General/resumen_por_dificultad.csv (tiempo_vs_base_mediana);
+% cortes y búsquedas por nivel: salida de save_difficulty_summary (largo_min, largo_max, caminos).
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo total relativo a BinaryHeap según la dificultad de la búsqueda}\label{tab:res-tiempo-dificultad}
+  \centering
+  \small
+  \begin{tabular}{@{}l r r r@{}}
+    \toprule
+    & Fácil & Medio & Difícil \\
+    \midrule
+    % [Claude 2-dic] Niveles por costo: bucket = piso(costo/4), cortes en 65 y 161.
+    Costo óptimo            & $< 260$ & 260 a $< 644$ & $\geq 644$ \\
+    Búsquedas por estructura & 121.700 & 122.310 & 123.000 \\
+    \midrule
+    \multicolumn{4}{@{}l}{\textit{Cociente mediano del tiempo total contra BinaryHeap}} \\
+    RadixHeap       & 0,902 & 0,892 & 0,893 \\
+    RadixAltRound   & 0,901 & 0,883 & 0,883 \\
+    vEB             & 0,938 & 0,932 & 0,929 \\
+    QuickHeap       & 0,960 & 0,929 & 0,918 \\
+    QuickHeapScalar & 0,918 & 0,893 & 0,888 \\
+    \bottomrule
+  \end{tabular}
+  % [Claude 2-dic] recorte: se quitaron «cociente menor que 1…» y la equivalencia bucket-costo (está en metodología).
+  \nota{Niveles definidos con los terciles del \emph{bucket} de Moving AI en el análisis General. Los cortes del \emph{bucket} fueron 65 y 161. Cociente mediano: por búsqueda contra BinaryHeap en la misma búsqueda; bajo 1, la estructura gana. En el nivel fácil, 95.698 de las 121.700 búsquedas entraron al cociente (BinaryHeap tardó al menos 50~\textmu s); en los otros dos niveles entraron todas.}
+\end{table}
+
+% [Claude 1-dic] Figura de tiempo según el tamaño de la open.
+% Gráfico: plot_by_open de contrast-data.py, generated_output/comparacion/General/tiempo_por_open.png,
+% copiado como figuras/general_tiempo_por_open.png. Datos: resumen_por_open.csv.
+% [Claude 2-dic] [!htbp]: la figura alta puede ir arriba aunque pase la fracción máxima de flotantes.
+\begin{figure}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo total relativo a BinaryHeap según el tamaño máximo de la open}\label{fig:res-tiempo-tamano-open}
+  \centering
+  % [Claude 2-dic] Ancho 0.85 para que la figura quepa junto a su cita.
+  \includegraphics[width=0.85\textwidth]{figuras/general_tiempo_por_open.png}
+  % [Claude 2-dic] recorte: 4.100/28.082 y 77 se quitaron de la nota; quedan en el texto de «Según el largo del camino».
+% [Claude 2-dic] integridad: mediana y 68,7 % acumulado en la nota (cifras.md), los cita la Discusión.
+  \nota{Cada búsqueda se ubicó según el máximo de nodos que tuvo a la vez la open de BinaryHeap, redondeado a una potencia de 2: tamaño $= (\text{memoria máxima} - 32)/64$ de BinaryHeap. Arriba, la mediana del cociente contra BinaryHeap en cada tamaño, solo en los tamaños con al menos 50 búsquedas. Abajo, cuántas búsquedas alcanzaron cada tamaño; la mediana cayó en el tramo de 2.048 nodos, y el 68,7\,\% de las búsquedas llegó a lo más a 4.096.}
+\end{figure}
+
+% [Claude 1-dic] Tabla del tiempo de la open, análisis General.
+% Fuente: comparacion/General/tiempo_open.csv (open_ms_por_camino, open_ms_ic95,
+% open_pct, open_pct_ic95, dif_open_vs_base_ms, dif_open_vs_base_ic95). La columna
+% [Claude 1-dic] «ns por operación» (decisión del autor) = tiempo de la open
+% corregido / open_intervals. El % se calcula sobre el tiempo total corregido.
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo de la open por búsqueda, con las dos colecciones juntas}\label{tab:res-open}
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}l r r r r r r r@{}}
+    \toprule
+% [Claude 2-dic] Encabezado de grupo propio para «ns por operación» y cmidrules del largo de cada grupo; fracción con 2 decimales y su IC con 3.
+    & \multicolumn{2}{c}{Open por búsqueda} & \multicolumn{2}{c}{Fracción del total} & \multicolumn{1}{c}{Costo} & \multicolumn{2}{c}{Diferencia con BinaryHeap} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-6}\cmidrule(l){7-8}
+    Estructura & \cab{Media\\(ms)} & \cab{IC 95\,\%\\(ms)} & \cab{Media\\(\porciento)} & \cab{IC 95\,\%\\(\porciento)} & \cab{ns por\\operación} & \cab{Media\\(ms)} & \cab{IC 95\,\%\\(ms)} \\
+    \midrule
+    BinaryHeap      & 7,41 & 0,0398 & 23,32 & 0,014 & 59,8 & --- & --- \\
+    RadixHeap       & 3,85 & 0,0200 & 13,65 & 0,004 & 31,1 & $-3{,}56$ & 0,0202 \\
+    RadixAltRound   & 3,47 & 0,0183 & 12,41 & 0,003 & 28,0 & $-3{,}94$ & 0,0220 \\
+    vEB             & 4,76 & 0,0242 & 16,33 & 0,011 & 38,5 & $-2{,}64$ & 0,0180 \\
+    QuickHeap       & 4,08 & 0,0212 & 14,07 & 0,004 & 32,9 & $-3{,}33$ & 0,0189 \\
+    QuickHeapScalar & 3,58 & 0,0187 & 12,78 & 0,003 & 28,9 & $-3{,}82$ & 0,0214 \\
+    \bottomrule
+  \end{tabular}
+  % [Claude 1-dic] Nota: % sobre el tiempo total corregido y ns por operación con la open corregida (decisiones del autor).
+  % [Claude 2-dic] recorte: nota reducida a las tres definiciones; sin la redefinición del tiempo corregido ni la calibración.
+  \nota{Fracción del total: media de la open sobre la media del tiempo total corregido, IC por método delta. ns por operación: tiempo de la open corregido dividido por el número de intervalos (inserciones, extracciones y creación). Diferencia con BinaryHeap: media pareada; negativa = open más rápida.}
+\end{table}
+
+% [Claude 1-dic] Tabla de memoria.
+% Fuente: test_result/busquedas (open_bytes, open_used_bytes, open_peak_bytes,
+% close_bytes), sin filas repetidas. comparacion/General/resumen_global.csv trae
+% open_kb_mediana y memoria_vs_base_mediana, pero calculados con open_bytes: para la
+% memoria máxima hay que calcularlos con open_peak_bytes.
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Memoria de la open por búsqueda, con las dos colecciones juntas}\label{tab:res-memoria}
+  \centering
+  \small
+  % [Claude 2-dic] KB con 1 decimal, cocientes con 3 (1,000 en BinaryHeap) y columna de memoria total (cifras.md, tab:res-memoria).
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}l r r r r r r@{}}
+    \toprule
+    Estructura & \cab{Reservada al\\final (KB)} & \cab{Usada al\\final (KB)} & \cab{Máxima\\(KB)} & \cab{Máxima contra\\BinaryHeap} & \cab{Máxima contra\\tabla de nodos} & \cab{Total contra\\BinaryHeap} \\
+    \midrule
+    BinaryHeap      & 128,0 & 45,1 & 128,0 & 1,000 & 0,140 & 1,000 \\
+    RadixHeap       & 788,0 & 39,5 & 788,0 & 4,423 & 0,667 & 1,359 \\
+    RadixAltRound   & 358,6 & 45,1 & 358,6 & 2,084 & 0,350 & 1,120 \\
+    vEB             & 82,2 & 44,7 & 158,0 & 0,967 & 0,150 & 0,996 \\
+    QuickHeap       & 397,6 & 148,4 & 397,5 & 1,986 & 0,318 & 1,117 \\
+    QuickHeapScalar & 395,8 & 148,4 & 395,9 & 1,967 & 0,316 & 1,115 \\
+    \bottomrule
+  \end{tabular}
+  \nota{Medianas por búsqueda; 1~KB = 1.024 bytes. Reservada y usada al final: medidas al llegar a la meta. Máxima: lo más que reservó la open durante la búsqueda, medido con el envoltorio \texttt{Medido}. Las tres últimas columnas son medianas de cocientes en la misma búsqueda.
+  % [Claude 2-dic] Nota: memoria total.
+  % [Claude 2-dic] recorte: se quitaron «lo mismo en las seis…» y lo de los pivotes al azar (están en el texto).
+  Total: memoria máxima de la open más la tabla de nodos, en las 366.894 búsquedas completas en las seis estructuras. La tabla de nodos ocupó 1.824~KB en la mediana.}
+\end{table}
+
+% [Claude 2-dic] Tabla movida justo después del párrafo que la cita (dejaba ~25 % en blanco en la página anterior).
+% [Claude 1-dic] Tabla del efecto del cronómetro.
+% Fuente: test_result/limpia (execution_time) unido con test_result/cronometrada
+% (execution_time, open_intervals, clock_overhead_ns) por (estructura, colección,
+% mapa, escenario), solo en los mapas de la pasada limpia. Corregido = cronometrado
+% − open_intervals × 2 × clock_overhead_ns. [Claude 1-dic] La columna se mantiene: es la corrección que usa el % de la open. Antes decía: borrar esa columna si la metodología no
+% usa la corrección.
+\begin{table}[htbp]
+  % [Claude 2-dic] APA 7: número y título arriba; la nota queda abajo.
+  \caption{Tiempo total con y sin cronómetro en las mismas búsquedas}\label{tab:res-cronometro}
+  \centering
+  \small
+  \begin{tabular}{@{}l r r r r r@{}}
+    \toprule
+    Estructura & \cab{Sin cronómetro\\(ms)} & \cab{Con cronómetro\\(ms)} & \cab{Inflado\\(\porciento)} & \cab{Extra por\\intervalo (ns)} & \cab{Corregido contra\\limpio (\porciento)} \\
+    \midrule
+    BinaryHeap      & 6,73 & 7,13 & 6,0 & 15,5 & $-8{,}7$ \\
+    RadixHeap       & 5,99 & 6,63 & 10,7 & 24,4 & $-5{,}8$ \\
+    RadixAltRound   & 5,78 & 6,58 & 13,8 & 30,4 & $-3{,}3$ \\
+    vEB             & 6,36 & 6,97 & 9,5 & 23,1 & $-6{,}0$ \\
+    QuickHeap       & 6,01 & 6,74 & 12,1 & 27,7 & $-4{,}4$ \\
+    QuickHeapScalar & 6,05 & 6,63 & 9,5 & 22,0 & $-6{,}8$ \\
+    \bottomrule
+  \end{tabular}
+  % [Claude 2-dic] recorte: sin la muestra de la pasada limpia (está en el texto).
+  \nota{Medias por búsqueda. Inflado: cuánto más tardó la pasada cronometrada que la limpia. Extra por intervalo: diferencia de tiempo total dividida por el número de intervalos cronometrados. Corregido: tiempo cronometrado menos dos veces el costo calibrado de un intervalo vacío por cada intervalo, comparado con el tiempo limpio.}
+\end{table}
+
+\FloatBarrier{}

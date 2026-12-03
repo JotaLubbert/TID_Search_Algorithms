@@ -1,0 +1,260 @@
+% Bibliografía del informe final (BibTeX, estilo apacite)
+%
+% Origen de cada entrada:
+% - ahuja1990, edelkamp2012, sturtevant2012 y anthropic2026: copiadas de
+%   Infome-avance/referencias.bib, donde ya se verificaron.
+% - cormen2009, navarro2010 y vanemdeboas1975: convertidas del
+%   thebibliography de Estructuras/informe_estructuras.tex. Los nombres de
+%   pila de Cormen et al. salen de la entrada cormen2022 del avance (mismos
+%   autores).
+% - pedersen_radixheap y grootkoerkamp_quickheap: autores, versión, descripción
+%   y repositorio del Cargo.toml de cada crate en vendor/.
+
+@article{ahuja1990,
+  author    = {Ahuja, Ravindra K. and Mehlhorn, Kurt and Orlin, James B. and Tarjan, Robert E.},
+  title     = {Faster algorithms for the shortest path problem},
+  journal   = {Journal of the ACM},
+  year      = {1990},
+  volume    = {37},
+  number    = {2},
+  pages     = {213--223},
+  doi       = {10.1145/77600.77615},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada: 3.a edición, The MIT Press, 2009 (Open Library,
+% ISBN 978-0-262-03384-8). El capítulo 20 es «van Emde Boas Trees» y empieza en
+% la p. 531, según la tabla de contenidos digitalizada del libro (biblioteca de la
+% HTW Berlin, sisis.rz.htw-berlin.de/inh2014/12449310.pdf). Sin cambios en los
+% campos. Se mantiene aparte de cormen2022 porque la 4.a edición (2022) ya no
+% trae ese capítulo.
+@book{cormen2009,
+  author    = {Cormen, Thomas H. and Leiserson, Charles E. and Rivest, Ronald L. and Stein, Clifford},
+  title     = {Introduction to Algorithms},
+  edition   = {3},
+  year      = {2009},
+  publisher = {MIT Press},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Copiada del .bib del informe de avance. Es la edición del PDF de
+% cita-documentos/ y la que cita la introducción (p. 173); cormen2009 se mantiene
+% para el capítulo de van Emde Boas que cita la metodología.
+@book{cormen2022,
+  author    = {Cormen, Thomas H. and Leiserson, Charles E. and Rivest, Ronald L. and Stein, Clifford},
+  title     = {Introduction to Algorithms},
+  edition   = {4},
+  year      = {2022},
+  publisher = {MIT Press},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada. Autor, título y nombre de las actas: metadatos y
+% primera página del PDF de cita-documentos/ (17955-78084-1-PB.pdf). Páginas
+% 153--157: Crossref y la tabla de contenidos de las actas (reimpresión de
+% Curran Associates, ISBN 978-1-7138-5602-3, que pone el artículo siguiente en la
+% p. 158). DOI 10.1609/socs.v9i1.18462: Crossref y la ficha del artículo en
+% aaai.org. Editorial: AAAI (Crossref; las actas remiten a aaai.org/Press). Se
+% omite el volumen porque las fuentes no coinciden (el DOI dice v9 y aaai.org,
+% «Vol. 11 No. 1 (2018)»).
+@inproceedings{felner2018,
+  author    = {Felner, Ariel},
+  title     = {Position paper: Using early goal test in {A*}},
+  booktitle = {Proceedings of the {Eleventh International Symposium on Combinatorial Search} ({SoCS} 2018)},
+  year      = {2018},
+  pages     = {153--157},
+  publisher = {AAAI Press},
+  doi       = {10.1609/socs.v9i1.18462},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Copiada del .bib del informe de avance (la cita la introducción).
+@article{hart1968,
+  author    = {Hart, Peter E. and Nilsson, Nils J. and Raphael, Bertram},
+  title     = {A formal basis for the heuristic determination of minimum cost paths},
+  journal   = {IEEE Transactions on Systems Science and Cybernetics},
+  year      = {1968},
+  volume    = {4},
+  number    = {2},
+  pages     = {100--107},
+  doi       = {10.1109/TSSC.1968.300136},
+  langid    = {english}
+}
+
+@book{edelkamp2012,
+  author    = {Edelkamp, Stefan and Schrödl, Stefan},
+  title     = {Heuristic Search: Theory and Applications},
+  year      = {2012},
+  publisher = {Morgan Kaufmann},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada con Crossref (registro de Springer): Algorithmica,
+% 57(4), 585--620, 2010, DOI 10.1007/s00453-010-9400-6. El título y los autores
+% coinciden también con el preprint de users.dcc.uchile.cl/~raparede. Se completan
+% los nombres de pila y se cambia la URL del preprint por el DOI (APA 7 pone solo
+% el DOI cuando la obra lo tiene).
+@article{navarro2010,
+  author    = {Navarro, Gonzalo and Paredes, Rodrigo},
+  title     = {On sorting, heaps, and minimum spanning trees},
+  journal   = {Algorithmica},
+  year      = {2010},
+  volume    = {57},
+  number    = {4},
+  pages     = {585--620},
+  doi       = {10.1007/s00453-010-9400-6},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada con Crossref (registro de IEEE, que enlaza a la ficha
+% 4567861 de IEEE Xplore): actas del 16th Annual Symposium on Foundations of Computer Science
+% (SFCS 1975, 13 al 15 de octubre de 1975), pp. 75--84, editorial IEEE, DOI
+% 10.1109/SFCS.1975.26. Se agregan editorial y DOI, y el nombre del congreso
+% queda como en la fuente (SFCS en vez de FOCS). La fuente da solo la inicial del
+% autor.
+@inproceedings{vanemdeboas1975,
+  author    = {van Emde Boas, P.},
+  title     = {Preserving order in a forest in less than logarithmic time},
+  booktitle = {{16th Annual Symposium on Foundations of Computer Science (SFCS 1975)}},
+  year      = {1975},
+  pages     = {75--84},
+  publisher = {IEEE},
+  doi       = {10.1109/SFCS.1975.26},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada con la API de crates.io: la versión 0.4.2 se publicó
+% el 20 de febrero de 2022. Autor, descripción y repositorio coinciden con el
+% Cargo.toml del paquete publicado y con vendor/radix-heap (que es ese paquete).
+% Se agrega el año.
+@misc{pedersen_radixheap,
+  author    = {Pedersen, Mike},
+  title     = {radix-heap: Fast monotone priority queues \textup{(versión 0.4.2)}},
+  year      = {2022},
+  type      = {Biblioteca de Rust},
+  url       = {https://github.com/mpdn/radix-heap}
+}
+
+% [Claude 1-dic] Verificada con la API de crates.io: la versión 0.1.0 se publicó
+% el 29 de abril de 2026 (la 0.2.0, del 21 de octubre de 2026, no es la que usa
+% el proyecto). Autores, descripción y repositorio coinciden con el Cargo.toml del
+% paquete publicado y con vendor/quickheap (que es ese paquete). Se agrega el año.
+@misc{grootkoerkamp_quickheap,
+  author    = {Groot Koerkamp, Ragnar and Williams, Marvin and Breitling, Johannes},
+  title     = {quickheap: A {SIMD}-accelerated priority queue \textup{(versión 0.1.0)}},
+  year      = {2026},
+  type      = {Biblioteca de Rust},
+  url       = {https://github.com/RagnarGrootKoerkamp/quickheap}
+}
+
+@article{sturtevant2012,
+  author    = {Sturtevant, Nathan R.},
+  title     = {Benchmarks for grid-based pathfinding},
+  journal   = {IEEE Transactions on Computational Intelligence and AI in Games},
+  year      = {2012},
+  volume    = {4},
+  number    = {2},
+  pages     = {144--148},
+  doi       = {10.1109/TCIAIG.2012.2197681},
+  langid    = {english}
+}
+
+@misc{anthropic2026,
+  author    = {{Anthropic}},
+  title     = {Claude \textup{(versión Opus 5.5)}},
+  year      = {2026},
+  type      = {Modelo de lenguaje de gran tamaño},
+  url       = {https://claude.ai}
+}
+
+% [Claude 1-dic] Verificada con Crossref (registro de ACM): Communications of the
+% ACM, 7(6), 347--348, junio de 1964. El DOI 10.1145/512274.3734138 es el que
+% Crossref asigna a «Algorithm 232: Heapsort» (registrado por ACM en 2025; el DOI
+% antiguo 10.1145/512274.512284 corresponde al Algorithm 230 de Boothroyd).
+@article{williams1964,
+  author    = {Williams, J. W. J.},
+  title     = {Algorithm 232: Heapsort},
+  journal   = {Communications of the ACM},
+  year      = {1964},
+  volume    = {7},
+  number    = {6},
+  pages     = {347--348},
+  doi       = {10.1145/512274.3734138},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Copiada del .bib del informe de avance y verificada con
+% Crossref (registro de ACM): Communications of the ACM, 12(11), 632--633,
+% noviembre de 1969, DOI 10.1145/363269.363610. Sin cambios.
+@article{dial1969,
+  author    = {Dial, Robert B.},
+  title     = {Algorithm 360: Shortest-path forest with topological ordering},
+  journal   = {Communications of the ACM},
+  year      = {1969},
+  volume    = {12},
+  number    = {11},
+  pages     = {632--633},
+  doi       = {10.1145/363269.363610},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada con Crossref (registro de AI Access Foundation):
+% Journal of Artificial Intelligence Research, 58, 67--121, 2017, DOI
+% 10.1613/jair.5249. Crossref no da número de fascículo, así que no se pone.
+@article{asai2017,
+  author    = {Asai, Masataro and Fukunaga, Alex},
+  title     = {Tie-breaking strategies for cost-optimal best first search},
+  journal   = {Journal of Artificial Intelligence Research},
+  year      = {2017},
+  volume    = {58},
+  pages     = {67--121},
+  doi       = {10.1613/jair.5249},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Verificada con la primera página del PDF del informe en el
+% servidor de UT Austin (cs.utexas.edu/ftp/techreports/tr07-54.pdf): «UTCS
+% Technical Report TR-07-54», 12 de octubre de 2007, autores Mo Chen, Rezaul Alam
+% Chowdhury, Vijaya Ramachandran, David Lan Roche y Lingling Tong (Department of
+% Computer Sciences, University of Texas at Austin). No tiene DOI.
+@techreport{chen2007,
+  author      = {Chen, Mo and Chowdhury, Rezaul Alam and Ramachandran, Vijaya and Lan Roche, David and Tong, Lingling},
+  title       = {Priority queues and {Dijkstra's} algorithm},
+  institution = {Department of Computer Sciences, University of Texas at Austin},
+  number      = {TR-07-54},
+  year        = {2007},
+  url         = {https://www.cs.utexas.edu/ftp/techreports/tr07-54.pdf},
+  langid      = {english}
+}
+
+% [Claude 1-dic] Verificada con Crossref (registro de SIAM): 2014 Proceedings of
+% the Sixteenth Workshop on Algorithm Engineering and Experiments (ALENEX), pp.
+% 61--72, editorial SIAM, DOI 10.1137/1.9781611973198.7.
+@inproceedings{larkin2014,
+  author    = {Larkin, Daniel H. and Sen, Siddhartha and Tarjan, Robert E.},
+  title     = {A back-to-basics empirical study of priority queues},
+  booktitle = {{2014 Proceedings of the Sixteenth Workshop on Algorithm Engineering and Experiments (ALENEX)}},
+  year      = {2014},
+  pages     = {61--72},
+  publisher = {SIAM},
+  doi       = {10.1137/1.9781611973198.7},
+  langid    = {english}
+}
+
+% [Claude 1-dic] Datos de la portada y el pie de página del PDF
+% cita-documentos/2604.25681v3.pdf (arXiv 2604.25681v3, con el formato de LIPIcs):
+% autores, título, ESA 2026, editores, artículo 16, pp. 16:1--16:19 y DOI. El PDF
+% no indica el volumen de LIPIcs; se omite. Es el artículo del crate
+% grootkoerkamp_quickheap (mismos autores, en otro orden); se dejan ambas entradas.
+@inproceedings{breitling2026,
+  author    = {Breitling, Johannes and Groot Koerkamp, Ragnar and Williams, Marvin},
+  title     = {{SimdQuickHeap}: The {QuickHeap} reconsidered},
+  booktitle = {34th Annual European Symposium on Algorithms ({ESA} 2026)},
+  editor    = {Bille, Philip and Pettie, Seth and Storandt, Sabine},
+  series    = {Leibniz International Proceedings in Informatics ({LIPIcs})},
+  publisher = {Schloss Dagstuhl -- Leibniz-Zentrum f{\"u}r Informatik},
+  year      = {2026},
+  pages     = {16:1--16:19},
+  doi       = {10.4230/LIPIcs.ESA.2026.16},
+  langid    = {english}
+}

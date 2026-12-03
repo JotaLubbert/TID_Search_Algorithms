@@ -1,0 +1,79 @@
+% ==================================================================
+\section{Introducción, planteamiento del problema y objetivos}\label{sec:introduccion}
+
+Los algoritmos de búsqueda heurística, como su nombre lo indica, exploran un espacio de
+estados guiados por una heurística: una estimación del costo restante hasta la meta, que orienta
+la búsqueda hacia los estados más prometedores, lo que reduce la cantidad de estados explorados
+y acelera el tiempo de cómputo. Entre sus aplicaciones principales se encuentran la navegación
+GPS y la robótica \citep[pp.~737--758 y 773--792]{edelkamp2012}, y la búsqueda de caminos
+(\emph{pathfinding}) en mapas de videojuegos \citep{sturtevant2012}.
+
+% [Claude 1-dic] Cita de Hart convertida a \citep (entrada hart1968 agregada al .bib).
+Uno de los algoritmos de búsqueda heurística más utilizados es A* \citep{hart1968}. Al
+igual que todos los algoritmos de búsqueda primero el mejor (\emph{best-first search}), expande
+los nodos más prometedores. Para ello evalúa cada nodo $n$ mediante la función
+\begin{equation}
+  f(n) = g(n) + h(n),\label{eq:f}
+\end{equation}
+donde $g(n)$ es el costo del camino ya recorrido desde el nodo inicial hasta $n$ y $h(n)$ es la estimación
+heurística del costo restante desde $n$ hasta la meta. De este modo, $f(n)$ estima el costo total del
+mejor camino hasta la meta que pasa por $n$ \citep[p.~69]{edelkamp2012}.
+% [Claude 2-dic] recorte: se quitó la definición de admisible (está en la sección 2.1).
+Con una heurística admisible, A* garantiza un camino óptimo \citep[pp.~18 y~73]{edelkamp2012}.
+
+% [Claude 2-dic] recorte2: Open y Closed en una frase cada una (el detalle está en sec:marco-open).
+El algoritmo usa dos listas: la lista de abiertos (\emph{Open}), que guarda la frontera de la búsqueda y de la que se extrae el nodo de menor $f$, y la lista de cerrados (\emph{Closed}), que guarda los nodos ya expandidos y su nodo padre.
+
+% [Claude 1-dic] Subsección nueva: separa la introducción (qué es A* y sus listas) del problema
+% (el costo de implementar la lista de abiertos, la pregunta y el enfoque).
+\subsection{Planteamiento del problema}\label{sec:planteamiento}
+
+% [Claude 2-dic] recorte2: se sacó la explicación de las tres operaciones y de la eliminación perezosa (sec:marco-open).
+Si bien la eficiencia de A* suele medirse por el número de nodos expandidos o generados, su
+tiempo de ejecución real depende de manera crucial de cómo se implementan estas dos listas
+\citep[p.~89]{edelkamp2012}. La lista de abiertos requiere una cola de prioridad que permita insertar un nodo, extraer el de menor $f$ y disminuir su clave \citep[p.~173]{cormen2022}; con eliminación perezosa bastan las dos primeras operaciones (sección~\ref{sec:marco-open}), lo que permite usar colas que no disminuyen claves. Una opción habitual es
+un \emph{binary heap} para la lista de abiertos y una tabla hash para la lista de cerrados.
+
+Cada nodo generado entra a la lista de abiertos y cada expansión saca uno de ella, de modo que
+en los mapas grandes una sola búsqueda realiza cientos de miles de operaciones sobre esta
+estructura y su costo se suma al de cada expansión. El \emph{binary heap} es una cola de
+prioridad de uso general; sin embargo, si se lograra encontrar una estructura que aproveche las
+propiedades de A*, se podría reducir el tiempo de ejecución. Con una heurística consistente, como
+es el caso de la distancia octil (\emph{octile distance}) en el dominio investigado, los valores de
+$f$ que se extraen nunca disminuyen (sección~\ref{sec:marco-astar}), y existen colas de
+prioridad diseñadas para aprovechar claves monótonas o enteras.
+% [Claude 2-dic] recorte: la cita de la monotonía queda en el marco (sección 2.1).
+Esto plantea la siguiente pregunta de investigación:
+\begin{quote}
+  \itshape ¿Qué estructura de datos avanzada puede ser utilizada para mejorar la eficiencia, en
+  tiempo o memoria, de la lista de estados abiertos de A*?
+\end{quote}
+
+% [Claude 2-dic] recorte2: se sacaron las frases «Para responder la pregunta…» y «La diferencia entre ejecuciones…».
+% [Claude 2-dic] recorte: candidatas solo nombradas, con remisión al marco; se quitó la frase final que repetía la pregunta.
+Como candidatas se consideraron los \emph{radix heaps} \citep{ahuja1990}, el árbol de van Emde Boas
+\citep{vanemdeboas1975} y el \emph{quickheap} \citep{navarro2010} (sección~\ref{sec:marco-estructuras}).
+
+\subsection{Objetivos}\label{sec:objetivos}
+
+% [Claude 2-dic] recorte2: se sacó «Para responder la pregunta se definieron…».
+
+\paragraph{Objetivo general.} Mejorar la eficiencia temporal o espacial del algoritmo A* aplicado
+a la búsqueda de caminos en grillas, mediante estructuras de datos avanzadas para la lista de
+abiertos.
+
+\paragraph{Objetivos específicos.}
+\begin{description}[leftmargin=1.5em, style=nextline]
+  \item[OE1 · Implementación] Implementar A* en Rust con una interfaz común para la lista de
+  abiertos, de modo que todas las estructuras se conecten al mismo algoritmo y resuelvan las mismas
+  búsquedas.
+  \item[OE2 · Análisis] Analizar las fortalezas y debilidades de las estructuras de datos candidatas
+  para la lista de abiertos, según las propiedades de A* que cada una puede aprovechar.
+  \item[OE3 · Integración] Seleccionar, a partir de ese análisis, estructuras de datos avanzadas e
+  implementarlas en A* mediante la interfaz común, junto a un \emph{binary heap} de referencia.
+  \item[OE4 · Evaluación] Comparar el tiempo de ejecución y la memoria de A* con cada estructura
+  frente al \emph{binary heap}, en mapas de videojuegos del conjunto de referencia de Moving AI
+  \citep{sturtevant2012}.
+\end{description}
+
+% [Claude 2-dic] recorte: se borró la subsección «Organización del informe».

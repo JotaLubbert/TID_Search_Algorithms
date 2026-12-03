@@ -1,0 +1,88 @@
+\FloatBarrier % [Claude 2-dic] sin \clearpage para compactar; los floats no pasan a la sección siguiente.
+% ==================================================================
+% [Claude 2-dic] \FloatBarrier: ningún float de la sección 4 pasa a la 5.
+\FloatBarrier
+\section{Discusión y conclusiones}\label{sec:conclusiones}
+% ==================================================================
+% [Claude 1-dic] Sección armada sin cifras. Las limitaciones y el trabajo futuro
+% están completos; la respuesta, la interpretación con datos y las conclusiones
+% quedan por llenar hasta tener la pasada cronometrada. [Claude 2-dic] Ya llenados con cifras.md.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 5.1 Respuesta a la pregunta.
+\subsection{Respuesta a la pregunta de investigación}\label{sec:disc-respuesta}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] Respuesta con cifras de 4.2, 4.3 y 4.4.
+La pregunta fue qué estructura de datos avanzada puede mejorar la eficiencia, en tiempo o en memoria, de la lista de abiertos de A* (sección~\ref{sec:planteamiento}). RadixAltRound redujo más el tiempo: el tiempo total medio bajó de 31,76 a 27,92~ms ($-12{,}1$\,\%) y el tiempo medio de la open, de 7,41 a 3,47~ms (Tablas~\ref{tab:res-tiempo-total} y~\ref{tab:res-open}). Fue la más rápida en las dos colecciones y en los tres niveles de dificultad, y todas las candidatas redujeron el tiempo total contra BinaryHeap en la mediana. Ninguna redujo la memoria de forma general (Tabla~\ref{tab:res-memoria}): solo el vEB quedó levemente bajo BinaryHeap en la mediana pareada (0,967), y más en las búsquedas difíciles (0,928); las demás ocuparon de 1,97 a 4,42 veces la memoria de BinaryHeap.
+
+% [Claude 2-dic] Margen p (4.3).
+La mejora posible en el tiempo total quedó acotada por la fracción que ocupa la open: lo que se ahorra en la estructura se reparte en un tiempo que incluye generar sucesores, calcular la heurística y actualizar la tabla de nodos. En BinaryHeap la open ocupó el 23,3\,\% del tiempo total, y RadixAltRound aprovechó el 51,8\,\% de ese margen (sección~\ref{sec:res-open-total}).
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 5.2 Interpretación por estructura y relación con el marco teórico.
+\subsection{Interpretación por estructura}\label{sec:disc-estructuras}
+% ------------------------------------------------------------------
+
+Las candidatas se eligieron por la propiedad de A* que cada una aprovecha (sección~\ref{sec:marco}). Esta subsección contrasta lo que se esperaba de cada una con lo que se midió.
+
+% [Claude 2-dic] Posición de BinaryHeap (cifras.md, tab:res-tiempo-total y tab:res-open).
+\paragraph{BinaryHeap.} Cada inserción y cada extracción recorren a lo más $\log_2 n$ niveles, con $n$ el número de entradas en la open \citep{cormen2022}, y en cada nivel se mueve una entrada de 64 bytes. No aprovecha que las claves sean enteras ni que las extraídas nunca bajen, pero guarda todo en un arreglo contiguo. BinaryHeap fue la más lenta de las seis, tanto en tiempo total (media de 31,76~ms) como en tiempo de la open (7,41~ms, 59,8~ns por operación).
+
+% [Claude 2-dic] RadixHeap contra RadixAltRound (cifras.md, tab:res-open y fig:res-tiempo-tamano-open).
+\paragraph{RadixHeap y RadixAltRound.} Los \emph{radix heaps} aprovechan que, con una heurística consistente, la clave extraída nunca baja \citep{ahuja1990}. Un elemento solo se mueve hacia \emph{buckets} menores, así que se redistribuye un número de veces acotado por el número de \emph{buckets}, sin importar cuántas entradas tenga la open. RadixAltRound se diseñó para bajar la constante de esa operación: mueve 16 bytes por entrada en vez de 56 y encuentra el siguiente \emph{bucket} con elementos en una sola instrucción (sección~\ref{sec:estructuras-impl}). La open de RadixAltRound tardó 3,47~ms contra 3,85~ms de RadixHeap (28,0 contra 31,1~ns por operación), y ocupó 2,08 veces la memoria de BinaryHeap contra 4,42 veces. Con ambas, el cociente contra BinaryHeap fue menor que 1 en todos los tamaños de open: de 0,947 a 0,805 en RadixHeap y de 0,946 a 0,801 en RadixAltRound (Figura~\ref{fig:res-tiempo-tamano-open}).
+
+% [Claude 2-dic] Tamaño de la open y vEB (fig:res-tiempo-tamano-open, cifras.md). Mediana calculada con los conteos por tramo.
+% [Claude 2-dic] vEB: cifra del tramo de 2.048 nodos; ns como promedio.
+\paragraph{vEB.} El árbol de van Emde Boas opera en $O(\log \log u)$ sobre claves enteras en $[0, u)$ \citep{vanemdeboas1975}. En esta implementación, con $u = 2^{64}$ y hojas de 8 bits, eso se tradujo en tres búsquedas en tablas \emph{hash} por operación, más una pila por cada clave distinta (sección~\ref{sec:estructuras-impl}). Cada búsqueda calcula un \emph{hash} y busca el \emph{cluster} en la tabla, mientras que bajar un nivel de BinaryHeap compara claves dentro de un arreglo contiguo. La ventaja asintótica del vEB solo pesa si $\log_2 n$ supera con holgura esas tres búsquedas. La mediana del tamaño máximo de la open cayó en el tramo de 2.048 nodos, o sea $\log_2 n \approx 11$, y el 68,7\,\% de las búsquedas llegó a lo más a 4.096 nodos ($\log_2 n \approx 12$) (Figura~\ref{fig:res-tiempo-tamano-open}). En el tramo de 2.048 nodos, las tres búsquedas en tablas \emph{hash} por operación redujeron la ventaja del vEB sobre los 11 o 12 niveles de BinaryHeap: su cociente de tiempo total contra BinaryHeap fue de 0,959, mayor que el de las demás candidatas. En promedio, una operación del vEB costó 38,5~ns contra 59,8~ns de BinaryHeap, pero fue la más cara de las cinco candidatas (Tabla~\ref{tab:res-open}). 
+% [Claude 2-dic] vEB: ya superó a BinaryHeap desde 256 nodos y fue la más rápida desde 65.536 (cifras.md, fig:res-tiempo-tamano-open).
+Por eso su ventaja apareció con opens grandes: con hasta 128 nodos fue más lento que BinaryHeap (cociente mediano de 1,014), desde 256 nodos tuvo un cociente menor que 1 (0,955) y desde 65.536 nodos fue la más rápida de las seis (0,817).
+
+% [Claude 2-dic] AVX2 (cifras.md, par:vectoriales y sec:res-cronometro).
+% [Claude 2-dic] Las más compactas de las cinco que guardan entradas.
+\paragraph{QuickHeap y QuickHeapScalar.} El \emph{quickheap} separa la cola en capas con pivotes y saca el mínimo de una última capa pequeña y ordenada \citep{navarro2010}; la versión de \citet{grootkoerkamp_quickheap} compara cuatro claves por instrucción con AVX2. Las entradas que ordena son de 8 bytes, las más compactas de las cinco que guardan entradas, pero sacar un nodo exige un acceso indirecto a un vector aparte (sección~\ref{sec:estructuras-impl}). La diferencia con QuickHeapScalar aísla el aporte de las instrucciones vectoriales. En la medición, la open de QuickHeap tardó 0,492~ms más que la de QuickHeapScalar, un 13,7\,\% más. Esa diferencia no se puede atribuir a AVX2: el cronómetro agregó más tiempo a QuickHeap (27,7~ns por intervalo) que a QuickHeapScalar (22,0~ns), y en la pasada limpia QuickHeap fue igual o algo más rápida (6,01 contra 6,05~ms). El resultado no muestra una ventaja de AVX2 y deja abierta la duda (sección~\ref{sec:res-open-operacion}).
+
+% [Claude 2-dic] Relación con lo esperado (fig:res-tiempo-tamano-open, cifras.md).
+% [Claude 2-dic] Relación con lo esperado reescrito (cifras.md, fig:res-tiempo-tamano-open y sec:res-tiempo-coleccion).
+% [Claude 2-dic] Cota de QuickHeap y QuickHeapScalar.
+\paragraph{Relación con lo esperado.} Las cotas del marco teórico describen el costo de cada estructura cuando la open es grande. Los \emph{radix heaps}, que aprovechan la monotonía de las claves, quedaron primeros en el análisis General (cociente mediano de 0,888 en RadixAltRound y 0,895 en RadixHeap), y BinaryHeap, con $O(\log n)$, quedó último. QuickHeap y QuickHeapScalar tienen la misma cota que BinaryHeap, $O(\log n)$, y aun así la superaron (cocientes de 0,933 y 0,898), así que la cota no explica toda la diferencia. Solo el vEB se apartó: tiene la mejor cota, $O(\log \log u)$, pero fue la menos rápida de las cinco candidatas en General (0,933) y en DragonAges (0,964), y pasó a competir con las primeras solo con opens grandes (0,817 desde 65.536 nodos), lo que es coherente con sus tres búsquedas en tablas \emph{hash} por operación. Atribuirlo a las constantes es una interpretación: la representación de los nodos no se aisló (sección~\ref{sec:estructuras-impl}). La mediana del tamaño máximo de la open cayó en el tramo de 2.048 nodos y el 68,7\,\% de las búsquedas llegó a lo más a 4.096 (Figura~\ref{fig:res-tiempo-tamano-open}). En el tramo de hasta 128 nodos, solo 4.100 de las 28.082 búsquedas entraron al cociente (filtro de 50~\textmu s), así que los 1,014 del vEB y los 1,008 de QuickHeap en ese tramo valen para esas pocas.
+
+% [Claude 2-dic] Memoria frente a la tabla de nodos (cifras.md, tab:res-memoria).
+% [Claude 2-dic] Memoria total y búsquedas con la open mayor que la tabla de nodos (cifras.md, tab:res-memoria); se quitó la generalización «la open pesó poco».
+\paragraph{Memoria.} La tabla de nodos guarda cada nodo generado con su $g$ y su padre, mientras que la open guarda la frontera y las copias obsoletas que la eliminación perezosa todavía no ha sacado. La memoria máxima de la open representó entre 0,140 (BinaryHeap) y 0,667 (RadixHeap) de la tabla de nodos, que ocupó 1.824~KB en la mediana (Tabla~\ref{tab:res-memoria}). En la búsqueda mediana, la open ocupó menos que la tabla de nodos, y cambiar de estructura movió la memoria total (open máxima más tabla de nodos) entre $-0{,}4$\,\% (vEB) y $+35{,}9$\,\% (RadixHeap), mucho menos que el cociente de la open sola (4,42 en RadixHeap). Pero la mediana no cubre todas las búsquedas: en el 26,2\,\% de las de RadixHeap la open máxima superó a la tabla de nodos (8,0\,\% en BinaryHeap, 11,6\,\% en RadixAltRound, 3,0\,\% en vEB y 10,8\,\% en QuickHeap y QuickHeapScalar), y el percentil 90 del cociente fue de 1,482 en RadixHeap.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 5.3 Limitaciones (redactadas completas; solo faltan los datos marcados).
+\subsection{Limitaciones}\label{sec:disc-limitaciones}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] Cifras de 4.5 en el primer efecto del cronómetro (subestima la ventaja; invierte QuickHeap y QuickHeapScalar).
+% [Claude 2-dic] Reescrito (pedido del autor): sin cifras repetidas de 4.6 ni pruebas previas; la resta corrige de más.
+\paragraph{El cronómetro altera lo que mide.} Leer el reloj cuesta del mismo orden que una operación de la open (sección~\ref{sec:mediciones}), y calibrarlo para descontar ese costo no bastó. En la pasada limpia, la corrección restó de más y, aun así, el cronómetro achicó las diferencias entre estructuras e invirtió el orden de QuickHeap y QuickHeapScalar (sección~\ref{sec:res-cronometro}). Por eso las ventajas sobre BinaryHeap probablemente subestiman las reales, aunque esto se comprobó solo en 10 mapas de DragonAges. Además, con cronómetro el procesador no puede adelantar trabajo de A* mientras termina una operación de la open, y lo que la open le cuesta al resto de A* en la caché queda fuera de su tiempo. El tiempo medido de la open es, entonces, una aproximación de lo que cuesta sin cronómetro.
+
+\paragraph{Una sola pasada y un solo equipo.} Cada búsqueda se cronometró una sola vez, así que no hay una mediana por búsqueda que filtre las interrupciones del sistema operativo. Todo se midió en un solo equipo, con un procesador Intel Core~i5{-}10210U, que tiene AVX2 pero no AVX-512. El aporte de las instrucciones vectoriales y el efecto de la caché dependen del procesador, así que el orden de las estructuras podría cambiar en otro equipo.
+
+% ------------------------------------------------------------------
+% [Claude 1-dic] 5.5 Conclusiones por objetivo.
+\subsection{Conclusiones}\label{sec:disc-conclusiones}
+% ------------------------------------------------------------------
+
+% [Claude 2-dic] Conclusión general.
+El objetivo general fue mejorar la eficiencia temporal o espacial de A* en grillas mediante estructuras de datos para la lista de abiertos (sección~\ref{sec:objetivos}). Se logró en tiempo: RadixAltRound redujo el tiempo total medio en 12,1\,\% contra BinaryHeap, de 31,76 a 27,92~ms, y las cinco candidatas redujeron el tiempo total en la mediana. En memoria no se logró de forma general: solo el vEB ocupó menos que BinaryHeap en la búsqueda mediana (cociente de 0,967). El cumplimiento de cada objetivo específico fue el siguiente.
+
+\begin{description}[leftmargin=1.5em, style=nextline]
+% [Claude 2-dic] OE1 (cifras.md, tab:res-validacion).
+  \item[OE1 · Implementación] A* se implementó en Rust, genérico sobre la interfaz \texttt{OpenList} y con una sola tabla de nodos para todas las estructuras (sección~\ref{sec:diseno}). En el 100\,\% de las búsquedas las seis estructuras hicieron las mismas expansiones y encontraron el camino óptimo (Tabla~\ref{tab:res-validacion}).
+% [Claude 2-dic] OE2.
+% [Claude 2-dic] OE2: sin «se confirmó»; vEB empatada; causa como coherencia.
+  \item[OE2 · Análisis] Las candidatas se analizaron según la propiedad de A* que aprovechan: la monotonía de las claves extraídas (\emph{radix heaps}), las claves enteras (vEB), y la caché y las instrucciones vectoriales (QuickHeap) (sección~\ref{sec:marco}). Los \emph{radix heaps}, que aprovechan la monotonía de las claves, quedaron entre las más rápidas, con RadixAltRound, de entradas más compactas, como la más rápida; que el vEB tuvo un cociente menor que 1 contra BinaryHeap desde 256 nodos (0,955) y fue la más rápida de las seis desde 65.536 nodos (0,817), pero quedó empatada con QuickHeap como la menos rápida en General (cociente mediano de 0,933) y con la mayor media de las candidatas (29,17~ms), lo que es coherente con el costo de sus búsquedas en tablas \emph{hash} en opens chicas; y que QuickHeap no mostró una ventaja de AVX2 sobre QuickHeapScalar.
+  \item[OE3 · Integración] Se integraron cinco estructuras junto a BinaryHeap: RadixHeap, RadixAltRound, vEB, QuickHeap y QuickHeapScalar, todas con la clave $\mathrm{round}(f \cdot 2^{18})$ y el desempate LIFO comunes (sección~\ref{sec:estructuras-impl}).
+% [Claude 2-dic] OE4: resultado.
+  \item[OE4 · Evaluación] Se midieron el tiempo total, el tiempo de la open y la memoria de la open en 367.010 búsquedas por estructura de DragonAges y StarCraft. Contra BinaryHeap, las cinco candidatas redujeron el tiempo total en la mediana, hasta 12,1\,\% en la media con RadixAltRound, y solo el vEB redujo la memoria en la búsqueda mediana.
+\end{description}
+
+% [Claude 2-dic] Cierre y recomendación.
+Para el tiempo, se recomienda RadixAltRound. Si la memoria importa, BinaryHeap o vEB. Con opens de 65.536 nodos o más, el vEB. Elegir la estructura por su tiempo movió la memoria total mediana de A* entre $-0{,}4$\,\% y $+35{,}9$\,\% (Tabla~\ref{tab:res-memoria}), pero en el 26,2\,\% de las búsquedas de RadixHeap la open superó a la tabla de nodos.
+
+% [Claude 2-dic] Trabajo futuro reducido a una frase (pedido del autor).
+Quedan por probar una tabla de nodos indexada por celda, con la que la open pesaría más en el tiempo total, y mapas con opens más grandes, donde el vEB fue la más rápida.
