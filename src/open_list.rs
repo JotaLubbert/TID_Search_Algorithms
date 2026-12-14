@@ -158,14 +158,14 @@ impl OpenList for RadixHeapOpen{
         }
         self.push(Reverse(key), node);
     }
-    
+
     fn pop_min(&mut self) -> Option<SearchNode>{
         match self.pop(){
             Some(res)=>{Some(res.1)},
             None =>{None},
         }
     }
-    
+
     fn size_in_bytes(&self) -> usize{
         size_of::<Self>() + self.heap_bytes()
     }

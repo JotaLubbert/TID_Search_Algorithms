@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::cmp::Reverse;
 use std::mem::{align_of, size_of};
 
 use crate::CustomMap;
 use crate::open_list::OpenList;
+use crate::closed_set::ClosedSet;
 
 pub type Coords = (u32, u32);
 type Distance = f64;
@@ -58,6 +60,10 @@ pub struct AStarResults<Open: OpenList>{
     pub open_used_bytes: usize,
     pub close: HashMap<Coords, SearchNode>,
     pub close_bytes: usize,
+    pub open_nodes: usize,
+    pub close_nodes: usize,
+    pub open_node_bytes: usize,
+    pub close_node_bytes: usize,
     pub expansions: u64,
     pub generated: u64,
 }
@@ -157,7 +163,7 @@ fn valid_succesors(current_coords: Coords, map: &CustomMap) -> (Vec<Coords>, Vec
 
 //Lo mismo, no necesita mutabilidad
 //Open es la estructura de la open, se elige al llamar: a_star::<BinaryHeapOpen, _>(...)
-pub fn a_star<Open, Func>(
+pub fn a_star<Open, Close, Func>(
     start: Coords,
     goal: Coords,
     map: &CustomMap,
@@ -168,6 +174,7 @@ pub fn a_star<Open, Func>(
 where
     Open: OpenList,
     Func: Fn(Coords, Coords) -> Distance,
+    Close: ClosedSet,
 {
     if !map[start.1 as usize][start.0 as usize] {
         return None;
@@ -175,11 +182,11 @@ where
 
     let mut open = Open::default();
     //La open ahora contiene nodos y no tuplas
-    let mut close: HashMap<Coords, SearchNode> = HashMap::new();
+    let mut close = Close::new();
 
     let h_start = type_of_distance(start, goal);
     let start_node = SearchNode::new(start, 0.0, h_start, None);
-    close.insert(start, start_node);
+    close.insert(start_node);
     open.insert(start_node);
     let mut expansions: u64 = 0;
     let mut generated: u64 = 0;
@@ -196,7 +203,12 @@ where
             let path = reconstruct_path(&close, current.coords);
             let open_bytes = open.size_in_bytes();
             let open_used_bytes = open.used_bytes();
-            let close_bytes = close_size_in_bytes(&close);
+            let close_bytes = close.close_size_in_bytes();
+            let open_nodes = open.len();
+            let close_nodes = close.len();
+            let open_node_bytes = open_nodes * size_of::<Reverse<SearchNode>>();
+            let close_node_bytes = close_nodes * size_of::<SearchNode>();
+
             return Some(AStarResults{
                 final_dis: current_g,
                 path,
@@ -205,6 +217,10 @@ where
                 open_used_bytes,
                 close,
                 close_bytes,
+                open_nodes,
+                close_nodes,
+                open_node_bytes,
+                close_node_bytes,
                 expansions,
                 generated,
             });

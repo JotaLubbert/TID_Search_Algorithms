@@ -2,6 +2,7 @@ use rand::{self, RngExt};
 
 use crate::CustomMap;
 
+#[allow[dead_code]]
 pub fn search_valid_coords(map: &CustomMap, k_points: u32)->Vec<(u32, u32)>{
     let mut succesfull_atemts:u32 = 0;
     let mut samples: Vec<(u32, u32)> = Vec::with_capacity(k_points as usize);
