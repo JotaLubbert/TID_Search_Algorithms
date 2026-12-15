@@ -53,12 +53,11 @@ impl Ord for SearchNode {
 pub struct AStarResults<Open: OpenList>{
     pub final_dis: Distance,
     pub path: Vec<Coords>,
-    //el open y el close ya no se devuelven completos, solo lo que ocupan en memoria
+    //el close ya no se devuelve (es genérico, ver ClosedSet); de ambos solo queda lo que ocupan en memoria
     pub open: Open,
     pub open_bytes: usize,
     //de lo reservado (open_bytes), cuánto tenía datos al llegar a la meta
     pub open_used_bytes: usize,
-    pub close: HashMap<Coords, SearchNode>,
     pub close_bytes: usize,
     pub open_nodes: usize,
     pub close_nodes: usize,
@@ -113,13 +112,14 @@ pub(crate) fn hashmap_heap_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
     ctrl_offset + buckets + GROUP_WIDTH
 }
 
-fn close_size_in_bytes(close: &HashMap<Coords, SearchNode>) -> usize {
-    size_of::<HashMap<Coords, SearchNode>>() + hashmap_heap_bytes(close)
+//pública: la usan los impl de ClosedSet para HashMap (con SipHash y con CoordBuild)
+pub fn close_size_in_bytes<S>(close: &HashMap<Coords, SearchNode, S>) -> usize {
+    size_of::<HashMap<Coords, SearchNode, S>>() + hashmap_heap_bytes(close)
 }
 
-fn reconstruct_path(close: &HashMap<Coords, SearchNode>, mut current: Coords) -> Vec<Coords> {
+fn reconstruct_path<C: ClosedSet>(close: &C, mut current: Coords) -> Vec<Coords> {
     let mut path = vec![current];
-    while let Some(parent) = close[&current].parent {
+    while let Some(parent) = close.get(current).unwrap().parent {
         path.push(parent);
         current = parent;
     }
@@ -162,7 +162,8 @@ fn valid_succesors(current_coords: Coords, map: &CustomMap) -> (Vec<Coords>, Vec
 
 
 //Lo mismo, no necesita mutabilidad
-//Open es la estructura de la open, se elige al llamar: a_star::<BinaryHeapOpen, _>(...)
+//Open es la estructura de la open y Close la del closed; se eligen al llamar:
+//a_star::<BinaryHeapOpen, HashMap<Coords, SearchNode>, _>(...)
 pub fn a_star<Open, Close, Func>(
     start: Coords,
     goal: Coords,
@@ -192,7 +193,7 @@ where
     let mut generated: u64 = 0;
     while let Some(current) = open.pop_min() {
         
-        let current_g = close[&current.coords].g;
+        let current_g = close.get(current.coords).unwrap().g;
         //Se compara de forma directa el g acutal con el mejor g encontrado en el close
         if current.g > current_g {
             continue;
@@ -203,8 +204,8 @@ where
             let path = reconstruct_path(&close, current.coords);
             let open_bytes = open.size_in_bytes();
             let open_used_bytes = open.used_bytes();
-            let close_bytes = close.close_size_in_bytes();
-            let open_nodes = open.len();
+            let close_bytes = close.size_in_bytes();
+            let open_nodes = open.nodes().count();
             let close_nodes = close.len();
             let open_node_bytes = open_nodes * size_of::<Reverse<SearchNode>>();
             let close_node_bytes = close_nodes * size_of::<SearchNode>();
@@ -215,7 +216,6 @@ where
                 open,
                 open_bytes,
                 open_used_bytes,
-                close,
                 close_bytes,
                 open_nodes,
                 close_nodes,
@@ -230,12 +230,12 @@ where
 
         for (neighbor, cost) in position_succesor.iter().zip(weight.iter()) {
             let tentative_g = current_g + *cost;
-            let existing_g = close.get(neighbor).map(|n| n.g).unwrap_or(f64::INFINITY);
+            let existing_g = close.get(*neighbor).map(|n| n.g).unwrap_or(f64::INFINITY);
 
             if tentative_g < existing_g - CORRECTION { // Corrects de real value ignoring floating  point noise.
                 let h = type_of_distance(*neighbor, goal);
                 let neighbor_node = SearchNode::new(*neighbor, tentative_g, h, Some(current.coords));
-                close.insert(*neighbor, neighbor_node);
+                close.insert(neighbor_node);
                 generated += 1;
                 open.insert(neighbor_node);
             }
