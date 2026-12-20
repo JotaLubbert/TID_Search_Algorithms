@@ -1,5 +1,6 @@
 mod a_star;
 mod benchmark;
+mod direct_addressing;
 mod closed_set;
 mod distances_types;
 mod hasher;
@@ -18,19 +19,21 @@ mod timed;
 mod veb;
 mod write_files;
 
+#[allow(unused_imports)]
 use std::collections::HashMap;
 
+#[allow(unused_imports)]
 use crate::a_star::{Coords, SearchNode};
-use crate::a_star::a_star;
+#[allow(unused_imports)]
 use crate::hasher::CoordBuild;
+#[allow(unused_imports)]
 use crate::judy::Judy;
+#[allow(unused_imports)]
 use crate::judy_rapido::JudyRapido;
+#[allow(unused_imports)]
 use crate::robin_hood::RobinHood;
+#[allow(unused_imports)]
 use crate::testing_functions::test_astar_correctnes;
-use crate::distances_types::octile_distance;
-use crate::open_list::QuickHeapOpen;
-use crate::read_files::read_map;
-
 
 type CustomMap = [[bool; 2048]; 2048];
 
@@ -51,19 +54,34 @@ fn main() {
     // let _ = testing_functions::test_visualizer(&mut array);
     // let finish = star_time.elapsed().as_millis();
     // print!("{}ms", finish)
-    // testing_functions::correr_corridas(&mut array);
+    testing_functions::correr_corridas(&mut array);
 
-    let (alto, ancho) = read_map(&mut array, "maps/DragonAges/arena.map");
-    let (start, goal) = ((10, 10), (19, 10));
-    println!("mapa {ancho}x{alto}");
+    // ---------------- closed (corridas de las estructuras del closed) ----------------
+    // tradicionales
+    // test_astar_correctnes::<JudyRapido>(&mut array, "judy_rapido", "tradicionales", 5, false);
+    // test_astar_correctnes::<Judy>(&mut array, "judy", "tradicionales", 5, false);
+    // test_astar_correctnes::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "tradicionales", 5, false);
+    // test_astar_correctnes::<RobinHood>(&mut array, "robin_hood", "tradicionales", 5, false);
+    // test_astar_correctnes::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "tradicionales", 5, false);
 
-    match a_star::<QuickHeapOpen, RobinHood, _>(start, goal, &array, octile_distance) {
-        Some(r) => println!(
-            "distancia {:.4}, camino {} celdas, expansiones {}, generados {}",
-            r.final_dis, r.path.len(), r.expansions, r.generated
-        ),
-        None => println!("sin camino (¿start o goal fuera del mapa o sobre un obstáculo?)"),
-    }
+    // laberintos
+    // test_astar_correctnes::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "laberintos", 1, true);
+    // test_astar_correctnes::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "laberintos", 1, true);
+    // test_astar_correctnes::<RobinHood>(&mut array, "robin_hood", "laberintos", 1, true);
+    // test_astar_correctnes::<Judy>(&mut array, "judy", "laberintos", 1, true);
+    // test_astar_correctnes::<JudyRapido>(&mut array, "judy_rapido", "laberintos", 1, true);
 
+    // terrain
+    // test_astar_correctnes::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "terrain", 1, true);
+    // test_astar_correctnes::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "terrain", 1, true);
+    // test_astar_correctnes::<RobinHood>(&mut array, "robin_hood", "terrain", 1, true);
+    // test_astar_correctnes::<Judy>(&mut array, "judy", "terrain", 1, true);
 
+    // benchmark::micro_directo();
+    // benchmark::bench_directo(&mut array, "tradicionales", "brc201d.map.scen", 5, 100);
+
+    // testing_functions::test_one_map::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "tradicionales", "brc201d.map.scen");
+    // testing_functions::test_one_map::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "tradicionales", "brc201d.map.scen");
+    // testing_functions::test_one_map::<RobinHood>(&mut array, "robin_hood", "tradicionales", "Crossroads.map.scen");
+    // testing_functions::test_one_map::<Judy>(&mut array, "judy", "tradicionales", "brc201d.map.scen");
 }
