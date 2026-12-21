@@ -18,7 +18,7 @@ Definiciones de los conteos (por estructura x colección):
   faltantes           escenarios del .scen sin fila válida
   discrepancias_cronometrada  filas conservadas cuyo start/goal/expansions no coinciden con la
                       cronometrada (o que no existen allí)
-Uso: python deduplicar-busquedas.py [--salida DIR] [--mapas N]   (--mapas N: solo N mapas por
+Uso: python scripts/deduplicar-busquedas.py [--salida DIR] [--mapas N]   (--mapas N: solo N mapas por
 colección, para pruebas; con eso se omiten los chequeos de conteos totales)
 """
 import argparse, math, os, sys
@@ -27,10 +27,10 @@ from hashlib import blake2b
 import numpy as np
 import pandas as pd
 
-RAIZ = os.path.dirname(os.path.abspath(__file__))
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # raíz del repo (el script vive en scripts/)
 ESTRUCTURAS = ["binary-heap", "radix-heap", "radix-alt-round", "veb-tree", "quick-heap", "quick-heap-scalar"]
 COLECCIONES = ["DragonAges", "Starcraft"]
-# Debe coincidir con HEADER_BUSQUEDA de src/write_files.rs
+# Debe coincidir con HEADER_BUSQUEDA de src/archivos/escritura.rs
 COLS = "escenario start_x start_y goal_x goal_y expected_distance actual_distance path_len expansions generated open_bytes open_used_bytes open_peak_bytes close_bytes path".split()
 HEADER = "\t".join(COLS)
 ENTEROS = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13]

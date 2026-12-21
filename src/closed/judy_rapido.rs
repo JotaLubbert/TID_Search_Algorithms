@@ -1,7 +1,7 @@
 use std::mem::size_of;
 
 use crate::a_star::{Coords, SearchNode};
-use crate::closed_set::ClosedSet;
+use crate::closed::ClosedSet;
 
 const NONE: u32 = u32::MAX;
 // Umbrales de cambio de forma

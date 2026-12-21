@@ -1,7 +1,7 @@
 use std::fs;
 use std::{collections::HashSet, fs::read_to_string};
 
-use crate::CustomMap;
+use crate::a_star::CustomMap;
 #[derive(Clone, Copy, Debug)]
 pub struct MapStats{
     pub start: (u32, u32),

@@ -1,6 +1,6 @@
 use std::hash::{BuildHasherDefault, Hasher};
 
-use crate::robin_hood::hash_coords;
+use crate::closed::robin_hood::hash_coords;
 
 #[derive(Default)]
 pub struct CoordHasher {

@@ -1,10 +1,8 @@
 use std::mem::size_of;
 
-use crate::a_star::{Coords, SearchNode};
-use crate::closed_set::ClosedSet;
+use crate::a_star::{Coords, LADO_MAPA, SearchNode};
+use crate::closed::ClosedSet;
 
-
-const LADO_MAPA: usize = 2048;
 const SIN_BLOQUE: u32 = u32::MAX;
 
 type Celda = Option<SearchNode>;

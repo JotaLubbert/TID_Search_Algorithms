@@ -1,12 +1,14 @@
+//Dibuja en un PNG el estado final de una búsqueda: mapa, closed, open, inicio, meta y camino.
+//Sirve para depurar a mano y no la llama ninguna corrida. Ojo: AStarResults ya no trae el closed
+//(es genérico, ver closed/mod.rs), así que para usarla hay que sacarlo de a_star o rearmarlo aparte.
 #![allow(dead_code)]
+use std::collections::HashMap;
+
 use image::{RgbImage, Rgb};
 use imageproc::drawing::draw_line_segment_mut;
-use std::collections::HashMap;
-use crate::CustomMap;
-use crate::a_star::SearchNode;
-use crate::open_list::OpenList;
-type Coords = (u32, u32);
-type Distance = f64;
+
+use crate::a_star::{Coords, CustomMap, SearchNode};
+use crate::open::OpenList;
 
 const TRANSITABLE: Rgb<u8> = Rgb([255, 255, 255]);
 const BLOQUEADO: Rgb<u8>   = Rgb([160, 160, 160]);
@@ -34,7 +36,7 @@ pub fn visualize_final_state(
     let img_height = map_height * scale;
     let mut img = RgbImage::new(img_width, img_height);
 
-    let mut fill_cell = |img: &mut RgbImage, coord: Coords, color: Rgb<u8>| {
+    let fill_cell = |img: &mut RgbImage, coord: Coords, color: Rgb<u8>| {
         let (cx, cy) = coord;
         for dy in 0..scale {
             for dx in 0..scale {

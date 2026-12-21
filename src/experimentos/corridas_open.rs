@@ -1,24 +1,21 @@
-use std::collections::{HashMap, HashSet};
+//Corridas de la open: A* con el closed de siempre (HashMap) o con pares (open, closed), sobre todos
+//los escenarios de test_data/. Se pueden cortar y relanzar: siguen desde el mapa en que iban.
+use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::time::{Duration, Instant};
-use rand::{self, RngExt};
-use crate::{CustomMap, a_star::{Coords, SearchNode, a_star}, closed_set::ClosedSet, distances_types::{self, octile_distance}, timed::{self, Timed}, hasher::CoordBuild, judy::Judy, judy_rapido::JudyRapido, robin_hood::RobinHood, map_visualization, memory_counter::{Medido, SinTamanos}, open_time::{Cronometrado, calibrar_reloj}, open_list::{BinaryHeapOpen, OpenList, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen}, read_files::{MapStats, decode_scen, read_folders, read_lines, read_map}, search_functions::{search_all_valid_coords, search_valid_coords}, write_files};
-#[allow(dead_code)]
-pub fn test_astar(map:&mut CustomMap, test_atempts: usize)->Vec<(u128, Vec<(u32, u32)>)>{
-    let test_coords = search_valid_coords(map, 15);
-    let mut end_test:Vec<(u128, Vec<(u32, u32)>)> = Vec::with_capacity(test_atempts);
-    for _i in 0..test_atempts{
-        let start = test_coords[(rand::rng().random::<u32>() % 15) as usize];
-        let goal = test_coords[(rand::rng().random::<u32>() % 15) as usize];
-        let star_time = Instant::now();
-        let astar_results = a_star::<BinaryHeapOpen, HashMap<Coords, SearchNode>, _>(start, goal, map, distances_types::octile_distance);
-        let finish = star_time.elapsed();
-        end_test.push((finish.as_millis(), astar_results.unwrap().path));
-    }
-    return end_test;
-}
+use std::time::Instant;
+
+use crate::a_star::CustomMap;
+use crate::a_star::{Coords, SearchNode, a_star};
+use crate::archivos::escritura;
+use crate::archivos::lectura::{MapStats, decode_scen, read_folders, read_lines, read_map};
+use crate::closed::ClosedSet;
+use crate::closed::hasher::CoordBuild;
+use crate::closed::robin_hood::RobinHood;
+use crate::heuristicas::octile_distance;
+use crate::medicion::memoria::{Medido, SinTamanos};
+use crate::medicion::tiempo_open::{Cronometrado, calibrar_reloj};
+use crate::open::{BinaryHeapOpen, OpenList, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
 
 //cada colección de mapas es una subcarpeta con el mismo nombre en maps/ y en test_data/
 //(ej. maps/Starcraft/x.map y test_data/Starcraft/x.map.scen)
@@ -36,7 +33,7 @@ fn paso_de(coleccion: &str) -> usize {
     MUESTREO.iter().find(|(nombre, _)| *nombre == coleccion).map_or(1, |&(_, paso)| paso)
 }
 
-//qué corridas se hacen, en orden, y dónde queda cada cosa (ver write_files.rs):
+//qué corridas se hacen, en orden, y dónde queda cada cosa (ver archivos/escritura.rs):
 //- test_result/busquedas: lo que no cambia entre corridas (camino, expansiones, memoria). Lo escribe
 //  una corrida Completa
 //- test_result/<carpeta>: los tiempos de esa corrida. Completa = tiempo total y tiempo de la open con
@@ -148,7 +145,7 @@ fn recorrer_escenarios(map: &mut CustomMap, salida: &str, carpetas: &[String], n
 fn run_map_struct_save<OpenType, CloseType>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo, nombre: &str)
 where OpenType: OpenList, CloseType: ClosedSet,
 {
-    //una sola pasada, con cronómetro en cada operación de la open (ver Cronometrado en open_time.rs).
+    //una sola pasada, con cronómetro en cada operación de la open (ver Cronometrado en medicion/tiempo_open.rs).
     //Su tiempo total queda algo inflado por las lecturas del reloj (~16 ns por cada una), pero sale de
     //la misma búsqueda que el tiempo de la open. SinTamanos deja fuera del tiempo el cálculo de los
     //tamaños de la open al llegar a la meta (en el vEB recorre toda la estructura); la memoria ya
@@ -165,7 +162,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
         ).unwrap();
         let execution_time = star_time.elapsed().as_nanos();
         let cronometro = cronometrada.open.inner();
-        write_files::escribir_tiempo(
+        escritura::escribir_tiempo(
             format!("{salida}/{nombre}/{destino}"),
             escenario,
             stats.start,
@@ -180,7 +177,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
     //1. búsqueda limpia, cronometrada entera: es el tiempo total (execution_time). La open va
     //envuelta en Medido, que registra el máximo de memoria que reservó (su costo no se nota en el
     //tiempo), y en SinTamanos, para que calcular sus tamaños al llegar a la meta no entre en el
-    //tiempo (ver memory_counter.rs)
+    //tiempo (ver medicion/memoria.rs)
     let star_time = Instant::now();
     let mut astar_data = a_star::<SinTamanos<Medido<OpenType>>, CloseType, _>(
         stats.start,
@@ -192,7 +189,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
     let open_peak_bytes = astar_data.open.inner().peak_bytes();
 
     //2. solo en la corrida completa: la misma búsqueda otra vez, con cronómetro en cada operación de
-    //la open (ver Cronometrado en open_time.rs). Su tiempo total no se usa: el cronómetro lo alarga
+    //la open (ver Cronometrado en medicion/tiempo_open.rs). Su tiempo total no se usa: el cronómetro lo alarga
     let cronometro = if modo == Modo::Completa {
         //la tabla de nodos de la búsqueda limpia (varios MB) ya se liberó al terminar a_star (el close
         //no viaja en el resultado): su tamaño quedó en close_bytes
@@ -219,7 +216,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
 
     //lo que no cambia entre corridas se escribe una sola vez, en la corrida completa
     if modo == Modo::Completa {
-        write_files::escribir_busqueda(
+        escritura::escribir_busqueda(
             format!("{BUSQUEDAS}/{nombre}/{destino}"),
             escenario,
             stats.start,
@@ -229,7 +226,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
             open_peak_bytes,
         );
     }
-    write_files::escribir_tiempo(
+    escritura::escribir_tiempo(
         format!("{salida}/{nombre}/{destino}"),
         escenario,
         stats.start,
@@ -315,25 +312,6 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
         run_open_struct_save::<QuickHeapOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<QuickHeapScalarOpen>(map, stats, destino, escenario, salida, modo); // el mismo QuickHeap sin SIMD
     });
-    //para dibujar cada búsqueda (hay que traer astar_data y el ancho/alto que devuelve read_map):
-            /*
-            let ouput_path = format!("generated_output/{}-{}_{}-{}_{}.png",
-                &scen_files,
-                stats.start.0,
-                stats.start.1,
-                stats.goal.0,
-                stats.goal.1
-            );
-            map_visualization::visualize_final_state(
-                map,
-                width, height,
-                &astar_data.open, &astar_data.close,
-                stats.start, stats.goal,
-                &astar_data.path,
-                4,
-                &ouput_path
-            );
-            */
 }
 
 //Nombre de la subcarpeta de resultados de una combinación, p. ej. "quick-heap+robin_hood"
@@ -384,185 +362,3 @@ pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
     let _ = fs::remove_file(CANDADO);
 }
 
-//################ pipeline del closed (ver timed.rs, closed_set.rs y write_files::create_stat_file) ################
-//usa BinaryHeapOpen como open y octile_distance, como el resto de las corridas
-pub const GRUPOS: [(&str, &str, &str); 3] = [
-    ("tradicionales", "test_data", "maps"),
-    ("laberintos", "maze_scen", "maps"),
-    ("terrain", "terrain_scen", "maps"),
-];
-
-pub fn carpetas_grupo(grupo: &str) -> (&'static str, &'static str) {
-    for (g, scen_dir, maps_dir) in GRUPOS {
-        if g == grupo {
-            return (scen_dir, maps_dir);
-        }
-    }
-    panic!("grupo desconocido: {}", grupo);
-}
-
-pub fn test_all_valid_points(map: &mut CustomMap) -> Vec<(u128, Vec<(u32, u32)>)> {
-    let test_coords = search_all_valid_coords(map);
-    let mut end_test: Vec<(u128, Vec<(u32, u32)>)> = Vec::new();
-    for (i, start) in test_coords.iter().enumerate() {
-        for goal in &test_coords[i..] {
-            let star_time = Instant::now();
-            let astar_results = a_star::<BinaryHeapOpen, HashMap<Coords, SearchNode>, _>(*start, *goal, map, distances_types::octile_distance).unwrap();
-            let finish = star_time.elapsed();
-            end_test.push((finish.as_millis(), astar_results.path));
-        }
-    }
-    return end_test;
-}
-
-// `C` es la estructura del closed y `label` el nombre de la subcarpeta en test_result/
-// Marcas de "mapa completo": test_result/<estructura>/completos_<carpeta>.txt
-// Permiten continuar una corrida cortada sin repetir los mapas ya terminados.
-fn leer_completos(ruta: &str) -> HashSet<String> {
-    std::fs::read_to_string(ruta)
-        .map(|s| s.lines().map(String::from).collect::<HashSet<String>>())
-        .unwrap_or_default()
-}
-
-fn marcar_completo(ruta: &str, scen: &str) {
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(ruta).unwrap();
-    let _ = writeln!(f, "{}", scen);
-}
-
-pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str, repeticion: u32, reanudar: bool) {
-    let (scen_dir, maps_dir) = carpetas_grupo(grupo);
-    if !std::path::Path::new(scen_dir).is_dir() {
-        println!("No existe la carpeta {}: no se puede correr el grupo {}", scen_dir, grupo);
-        return;
-    }
-    let salida = if repeticion <= 1 { grupo.to_string() } else { format!("{}_{}", grupo, repeticion) };
-    let destino = format!("{}/{}", label, salida);
-    let completos = format!("test_result/{}/completos_{}.txt", label, salida);
-    let _ = std::fs::create_dir_all(format!("test_result/{}", label));
-
-    if !reanudar {
-        let _ = std::fs::remove_dir_all(format!("test_result/{}", destino));
-        let _ = std::fs::remove_file(&completos);
-    }
-    let hechos = leer_completos(&completos);
-
-    let sobrecosto = timed::calibrar();
-    println!("[{} · {}] sobrecosto del cronómetro: {:.1} ns por medición", label, salida, sobrecosto);
-
-    let maps = read_folders(maps_dir);
-    let mut escenarios: Vec<String> = read_folders(scen_dir).into_iter().collect();
-    escenarios.sort();
-    let total = escenarios.len();
-
-    for (i, scen_files) in escenarios.iter().enumerate() {
-        let data_compare = match scen_files.strip_suffix(".scen") {
-            Some(data) => data,
-            None => {
-                println!("Se omite {} (no es un .scen)", scen_files);
-                continue;
-            }
-        };
-        let maptowork = match maps.get(data_compare) {
-            Some(working_map) => working_map,
-            None => {
-                println!("No se encontró el mapa de {}.", scen_files);
-                continue;
-            }
-        };
-        if hechos.contains(scen_files) {
-            println!("[{} · {}] ({}/{}) {} ya completo, se omite", label, salida, i + 1, total, scen_files);
-            continue;
-        }
-        println!("[{} · {}] ({}/{}) {}", label, salida, i + 1, total, scen_files);
-
-        // se descartan las filas parciales de una corrida cortada
-        let _ = std::fs::remove_file(format!("test_result/{}/{}.tsv", destino, scen_files));
-
-        let map_dir = format!("{}/{}", maps_dir, maptowork);
-        let data_in_dir = format!("{}/{}", scen_dir, scen_files);
-        let (_height, _width) = read_map(map, &map_dir);
-        let mut first_line = true;
-        for line in read_lines(&data_in_dir) {
-            if first_line {
-                first_line = false;
-                continue;
-            }
-            if line.trim().is_empty() {
-                continue;
-            }
-            let stats = decode_scen(line);
-
-            // corrida limpia: mide execution_time
-            let star_time = Instant::now();
-            let astar_data = match a_star::<BinaryHeapOpen, C, _>(stats.start, stats.goal, map, octile_distance) {
-                Some(d) => d,
-                None => {
-                    println!("Sin camino en {}: {:?} -> {:?}", scen_files, stats.start, stats.goal);
-                    continue;
-                }
-            };
-            let finish = star_time.elapsed().as_micros();
-
-            // segunda corrida: cronómetro en cada get e insert del Closed
-            timed::reset_stats();
-            let _ = a_star::<BinaryHeapOpen, Timed<C>, _>(stats.start, stats.goal, map, octile_distance);
-            let closed = timed::take_stats();
-
-            write_files::create_stat_file(
-                &destino,
-                scen_files.clone(),
-                stats.start,
-                stats.goal,
-                stats.distance,
-                &astar_data,
-                finish,
-                closed,
-            );
-        }
-        marcar_completo(&completos, scen_files);
-    }
-}
-
-pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str, scen_name: &str) {
-    timed::calibrar();
-    let (scen_dir, maps_dir) = carpetas_grupo(grupo);
-    let map_name = scen_name.strip_suffix(".scen").expect("el nombre debe terminar en .scen");
-    let map_dir = format!("{}/{}", maps_dir, map_name);
-    let data_in_dir = format!("{}/{}", scen_dir, scen_name);
-    let destino = format!("{}/{}", label, grupo);
-
-    // borra el resultado anterior para no duplicar filas
-    let _ = std::fs::remove_file(format!("test_result/{}/{}.tsv", destino, scen_name));
-
-    let (_height, _width) = read_map(map, &map_dir);
-    for (i, line) in read_lines(&data_in_dir).into_iter().enumerate() {
-        if i == 0 || line.trim().is_empty() {
-            continue;
-        }
-        let stats = decode_scen(line);
-        let star_time = Instant::now();
-        let astar_data = match a_star::<BinaryHeapOpen, C, _>(stats.start, stats.goal, map, octile_distance) {
-            Some(d) => d,
-            None => {
-                println!("Sin camino en {}: {:?} -> {:?}", scen_name, stats.start, stats.goal);
-                continue;
-            }
-        };
-        let finish = star_time.elapsed().as_micros();
-
-        timed::reset_stats();
-        let _ = a_star::<BinaryHeapOpen, Timed<C>, _>(stats.start, stats.goal, map, octile_distance);
-        let closed = timed::take_stats();
-
-        write_files::create_stat_file(
-            &destino,
-            scen_name.to_string(),
-            stats.start,
-            stats.goal,
-            stats.distance,
-            &astar_data,
-            finish,
-            closed,
-        );
-    }
-}

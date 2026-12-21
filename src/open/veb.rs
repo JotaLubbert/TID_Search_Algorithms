@@ -3,7 +3,7 @@ use std::collections::hash_map::Entry;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::mem::{self, size_of};
 
-use crate::a_star::hashmap_heap_bytes;
+use crate::medicion::memoria::hashmap_heap_bytes;
 
 //Árbol de van Emde Boas sobre claves u64, pensado para guardar la clave redondeada de f (open_key) en la open de A*.
 //Es un conjunto: cada clave está una sola vez, los empates de f se manejan afuera.

@@ -1,4 +1,4 @@
-"""Análisis de los resultados para el informe (reemplaza a contrast-data.py).
+"""Análisis de los resultados para el informe.
 
 Una función por subsección de resultados.tex:
     4.1 validacion()      -> tab:res-validacion
@@ -9,8 +9,8 @@ Una función por subsección de resultados.tex:
 La carga de datos va al principio y main() corre todo.
 
 Uso:
-    nice .venv/bin/python analisis-informe.py                  # corrida final (exige busquedas_unicas/COMPLETO)
-    nice .venv/bin/python analisis-informe.py --unicas DIR --salida DIR   # pruebas con otra carpeta
+    nice .venv/bin/python scripts/analisis-informe.py                  # corrida final (exige busquedas_unicas/COMPLETO)
+    nice .venv/bin/python scripts/analisis-informe.py --unicas DIR --salida DIR   # pruebas con otra carpeta
     ... --secciones 4.1,4.5      # solo algunas subsecciones
 
 Salida (carpeta nueva; si ya existe el script se detiene): generated_output/informe_v5/{General,DragonAges,Starcraft}/
@@ -39,7 +39,7 @@ from matplotlib.patches import Patch
 # ----------------------------------------------------------------------------------------------
 # Constantes
 # ----------------------------------------------------------------------------------------------
-RAIZ = Path(__file__).resolve().parent
+RAIZ = Path(__file__).resolve().parent.parent  # raíz del repo (el script vive en scripts/)
 CRONOMETRADA = RAIZ / "test_result" / "cronometrada"
 LIMPIA = RAIZ / "test_result" / "limpia"
 UNICAS = RAIZ / "test_result" / "busquedas_unicas"
@@ -62,7 +62,7 @@ KB = 1024                   # 1 KB = 1.024 bytes
 # Tamaño de la open para la figura por tamaño: BinaryHeap reserva 64 bytes por nodo (la entrada
 # (clave, Reverse(seq), nodo) con su relleno) más 32 de su struct (Vec de 24 y el contador seq, con
 # relleno). Así, nodos = (open_peak_bytes_BinaryHeap - 32) / 64, que es la capacidad del Vec en su
-# máximo y por eso una potencia de 2 (contrast-data.py lo hacía igual, pero con open_bytes).
+# máximo y por eso una potencia de 2.
 BH_BYTES_NODO = 64
 BH_BYTES_STRUCT = 32
 OPEN_MIN_TRAMO = 128        # las capacidades menores se juntan en un solo tramo
@@ -76,7 +76,7 @@ COLS_UNICAS = ["escenario", "start_x", "start_y", "goal_x", "goal_y", "expected_
                "expansions", "open_bytes", "open_used_bytes", "open_peak_bytes", "close_bytes"]
 
 # ----------------------------------------------------------------------------------------------
-# Estilo de gráficos (de contrast-data.py)
+# Estilo de gráficos
 # ----------------------------------------------------------------------------------------------
 # el color sigue a la estructura; QuickHeapScalar usa el de QuickHeap con línea discontinua o rayas
 ESTILO = {
@@ -477,7 +477,7 @@ class Datos:
     # --- dificultad ---
     def preparar_niveles(self):
         """Terciles del bucket del .scen, contando una vez cada escenario, por separado en cada análisis.
-        Un bucket igual a un corte pasa al nivel de arriba (como pd.cut con right=False en contrast-data.py):
+        Un bucket igual a un corte pasa al nivel de arriba (como pd.cut con right=False):
         nivel = cuántos cortes son <= bucket."""
         self.cortes, self.nivel = {}, {}
         for sc in SCOPES:

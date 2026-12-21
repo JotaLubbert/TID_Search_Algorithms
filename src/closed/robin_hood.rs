@@ -1,7 +1,7 @@
 use std::mem::size_of;
 
 use crate::a_star::{Coords, SearchNode};
-use crate::closed_set::ClosedSet;
+use crate::closed::ClosedSet;
 
 // dist = 0 -> casilla vacía; si no, distancia al bucket ideal + 1
 #[derive(Clone, Copy)]

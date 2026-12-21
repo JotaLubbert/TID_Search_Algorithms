@@ -1,13 +1,18 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use radix_heap;
 use std::collections::hash_map::Entry;
 use std::iter;
 use std::mem::size_of;
-use crate::a_star::{SearchNode, hashmap_heap_bytes};
-use crate::radix_alt::RadixHeap;
-use crate::veb::{FastHashMap, VebTree};
+
 use quickheap::{Avx2, ConfigurableSimdQuickHeap, Scalar, SimdElem};
+
+use crate::a_star::SearchNode;
+use crate::medicion::memoria::hashmap_heap_bytes;
+use radix_alt::RadixHeap;
+use veb::{FastHashMap, VebTree};
+
+pub mod radix_alt;
+pub mod veb;
 
 //2^18: cada unidad de f queda partida en 262.144 segmentos. Con f < 16.384 la clave cabe en 32 bits,
 //y QuickHeap lo necesita. Los laberintos llegan a f ~7.583 (con 2^20 el límite era 4.096 y no alcanzaba)
@@ -51,7 +56,7 @@ struct VebBucket {
 }
 
 //Variante optimizada del radix heap, para contrastar con el original (que no se toca):
-//- usa el RadixHeap de radix_alt.rs, que encuentra el siguiente bucket con una máscara
+//- usa el RadixHeap de open/radix_alt.rs, que encuentra el siguiente bucket con una máscara
 //- el heap guarda índices u32 y los nodos viven en slots, que reutiliza los espacios liberados
 //- la clave es open_key(f), igual que en las demás estructuras
 #[derive(Default)]

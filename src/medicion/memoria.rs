@@ -1,9 +1,10 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::mem::size_of;
+use std::collections::HashMap;
+use std::mem::{align_of, size_of};
 
 use crate::a_star::SearchNode;
-use crate::open_list::OpenList;
+use crate::open::OpenList;
 
 //Medición del máximo de memoria que reserva la open durante la búsqueda.
 //
@@ -138,7 +139,7 @@ impl<Open: OpenList> OpenList for Medido<Open> {
 //En el vEB calcularlos recorre todos sus grupos y su árbol, y ese recorrido quedaría dentro del
 //tiempo total, más largo mientras más grande la open: el vEB saldría más lento por medir su memoria.
 //Los tamaños se toman de la pasada con cronómetro, que hace la misma búsqueda y calcula esos
-//tamaños fuera de sus intervalos (ver run_map_struct_save en testing_functions.rs)
+//tamaños fuera de sus intervalos (ver run_map_struct_save en experimentos/corridas_open.rs)
 pub struct SinTamanos<Open> {
     open: Open,
 }
@@ -178,4 +179,51 @@ impl<Open: OpenList> OpenList for SinTamanos<Open> {
     fn nodes(&self) -> impl Iterator<Item = &SearchNode> {
         self.open.nodes()
     }
+}
+
+//################ tamaño de un HashMap (lo usan size_in_bytes del closed y del vEB) ################
+
+//Ancho del grupo que usa hashbrown (la tabla detrás de HashMap) para escanear
+//control bytes. Depende de la arquitectura, así que replicamos su misma
+//selección de cfg: SSE2 en x86 escanea de a 16, NEON en aarch64 de a 8
+//(uint8x8_t) y el resto cae al fallback genérico, que escanea de a un usize.
+const GROUP_WIDTH: usize =
+    if cfg!(all(
+        any(target_arch = "x86", target_arch = "x86_64"),
+        target_feature = "sse2",
+    )) {
+        16
+    } else if cfg!(all(
+        target_arch = "aarch64",
+        target_feature = "neon",
+        //hashbrown evita NEON en big-endian porque los intrínsecos fallan ahí
+        target_endian = "little",
+    )) {
+        8
+    } else {
+        size_of::<usize>()
+    };
+
+//hashbrown reserva una potencia de 2 de buckets y mantiene ocupación máxima de 7/8
+fn buckets_for(capacity: usize) -> usize {
+    if capacity < 8 {
+        if capacity < 4 { 4 } else { 8 }
+    } else {
+        (capacity * 8 / 7).next_power_of_two()
+    }
+}
+
+//bytes que un HashMap pide al allocator, sin contar el struct en sí.
+//Es genérica porque la usan el closed con HashMap y el vEB (sus grupos y sus clusters).
+pub(crate) fn hashmap_heap_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
+    if map.capacity() == 0 {
+        //un mapa sin capacidad todavía no pide memoria al allocator
+        return 0;
+    }
+    let buckets = buckets_for(map.capacity());
+    let entry = size_of::<(K, V)>();
+    //los bytes de control van después del arreglo de entradas, realineados
+    let ctrl_align = align_of::<(K, V)>().max(GROUP_WIDTH);
+    let ctrl_offset = (buckets * entry).next_multiple_of(ctrl_align);
+    ctrl_offset + buckets + GROUP_WIDTH
 }

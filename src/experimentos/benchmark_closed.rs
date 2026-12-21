@@ -1,17 +1,18 @@
+//Benchmarks del closed fuera de las corridas: micro_directo mide insert y get sueltos y bench_directo
+//corre A* completo sobre un mapa, rotando el orden de las estructuras para que ninguna vaya siempre primero.
 use std::collections::HashMap;
 use std::hint::black_box;
 use std::time::Instant;
 
-use crate::a_star::{a_star, Coords, SearchNode};
-use crate::closed_set::ClosedSet;
-use crate::distances_types::octile_distance;
-use crate::hasher::CoordBuild;
-use crate::open_list::BinaryHeapOpen;
-use crate::judy::Judy;
-use crate::read_files::{decode_scen, read_lines, read_map, MapStats};
-use crate::robin_hood::RobinHood;
-use crate::testing_functions::carpetas_grupo;
-use crate::CustomMap;
+use crate::a_star::{a_star, Coords, CustomMap, SearchNode};
+use crate::archivos::lectura::{decode_scen, read_lines, read_map, MapStats};
+use crate::closed::ClosedSet;
+use crate::closed::hasher::CoordBuild;
+use crate::closed::judy::Judy;
+use crate::closed::robin_hood::RobinHood;
+use crate::experimentos::corridas_closed::carpetas_grupo;
+use crate::heuristicas::octile_distance;
+use crate::open::BinaryHeapOpen;
 
 // HashMap con SipHash (baseline) y HashMap con el hash de Robin Hood
 type HmSip = HashMap<Coords, SearchNode>;

@@ -3,7 +3,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use crate::a_star::SearchNode;
-use crate::open_list::OpenList;
+use crate::open::OpenList;
 
 //Dos formas de medir el tiempo que usa la open:
 //- con cronómetro en cada operación (Cronometrado, al final de este archivo): es la que se usa en
@@ -13,7 +13,7 @@ use crate::open_list::OpenList;
 //Medición por resta.
 //Cronometrar cada insert y pop_min no sirve: leer el reloj cuesta ~18 ns y una operación de la open
 //dura entre 16 y 37 ns, así que la medición pesa tanto como lo medido (alargaba A* entre 27% y 42%).
-//En vez de eso, cada búsqueda se corre dos veces (run_map_struct_save en testing_functions.rs):
+//En vez de eso, cada búsqueda se corre dos veces (run_map_struct_save en experimentos/corridas_open.rs):
 //1. la búsqueda cronometrada de siempre, con la open envuelta en Grabado, que anota qué nodos
 //   devolvió pop_min y en qué orden
 //2. con Repeticion, una open falsa que devuelve esos mismos nodos en el mismo orden sin ordenar nada

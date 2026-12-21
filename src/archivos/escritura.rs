@@ -1,11 +1,14 @@
 use std::fs::{self, OpenOptions};
-use std::io::{Write};
+use std::io::Write;
 use std::path::Path;
 
-use crate::{a_star::{AStarResults, Coords}, open_list::OpenList, read_files::read_folders, timed::ClosedStats};
+use crate::a_star::{AStarResults, Coords};
+use crate::archivos::lectura::read_folders;
+use crate::medicion::tiempo_closed::ClosedStats;
+use crate::open::OpenList;
 
 //Los resultados van en dos tipos de .tsv, uno por mapa, estructura y tipo (ver correr_corridas en
-//testing_functions.rs):
+//experimentos/corridas_open.rs):
 //- de búsqueda: lo que no cambia entre corridas (el camino, cuánto trabajó A*, la memoria). Se
 //  escribe una vez, en la corrida 1
 //- de tiempo: lo que se mide de nuevo en cada corrida
@@ -71,7 +74,7 @@ pub fn escribir_tiempo(
     expansions: u64,
     //la búsqueda limpia completa, en ns
     execution_time: u128,
-    //la pasada con cronómetro (ver open_time.rs), solo en la corrida completa: suma cruda de los
+    //la pasada con cronómetro (ver medicion/tiempo_open.rs), solo en la corrida completa: suma cruda de los
     //intervalos en ns, cuántos intervalos fueron y cuánto mide un intervalo vacío en ns. El tiempo
     //de la open es open_timer_ns − open_intervals × clock_overhead_ns
     cronometro: Option<(u64, u64, f64)>,

@@ -1,13 +1,16 @@
-use std::collections::HashMap;
 use std::cmp::Reverse;
-use std::mem::{align_of, size_of};
+use std::mem::size_of;
 
-use crate::CustomMap;
-use crate::open_list::OpenList;
-use crate::closed_set::ClosedSet;
+use crate::open::OpenList;
+use crate::closed::ClosedSet;
 
 pub type Coords = (u32, u32);
-type Distance = f64;
+pub type Distance = f64;
+
+//el mapa más grande que se puede cargar; cada casilla dice si es transitable
+pub const LADO_MAPA: usize = 2048;
+pub type CustomMap = [[bool; LADO_MAPA]; LADO_MAPA];
+
 const COSTO_CARDINAL: f64 = 1.0;
 const COSTO_DIAGONAL: f64 = std::f64::consts::SQRT_2;
 
@@ -65,56 +68,6 @@ pub struct AStarResults<Open: OpenList>{
     pub close_node_bytes: usize,
     pub expansions: u64,
     pub generated: u64,
-}
-
-//Ancho del grupo que usa hashbrown (la tabla detrás de HashMap) para escanear
-//control bytes. Depende de la arquitectura, así que replicamos su misma
-//selección de cfg: SSE2 en x86 escanea de a 16, NEON en aarch64 de a 8
-//(uint8x8_t) y el resto cae al fallback genérico, que escanea de a un usize.
-const GROUP_WIDTH: usize =
-    if cfg!(all(
-        any(target_arch = "x86", target_arch = "x86_64"),
-        target_feature = "sse2",
-    )) {
-        16
-    } else if cfg!(all(
-        target_arch = "aarch64",
-        target_feature = "neon",
-        //hashbrown evita NEON en big-endian porque los intrínsecos fallan ahí
-        target_endian = "little",
-    )) {
-        8
-    } else {
-        size_of::<usize>()
-    };
-
-//hashbrown reserva una potencia de 2 de buckets y mantiene ocupación máxima de 7/8
-fn buckets_for(capacity: usize) -> usize {
-    if capacity < 8 {
-        if capacity < 4 { 4 } else { 8 }
-    } else {
-        (capacity * 8 / 7).next_power_of_two()
-    }
-}
-
-//bytes que un HashMap pide al allocator, sin contar el struct en sí.
-//Es genérica porque el vEB también la usa para medir sus clusters.
-pub(crate) fn hashmap_heap_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
-    if map.capacity() == 0 {
-        //un mapa sin capacidad todavía no pide memoria al allocator
-        return 0;
-    }
-    let buckets = buckets_for(map.capacity());
-    let entry = size_of::<(K, V)>();
-    //los bytes de control van después del arreglo de entradas, realineados
-    let ctrl_align = align_of::<(K, V)>().max(GROUP_WIDTH);
-    let ctrl_offset = (buckets * entry).next_multiple_of(ctrl_align);
-    ctrl_offset + buckets + GROUP_WIDTH
-}
-
-//pública: la usan los impl de ClosedSet para HashMap (con SipHash y con CoordBuild)
-pub fn close_size_in_bytes<S>(close: &HashMap<Coords, SearchNode, S>) -> usize {
-    size_of::<HashMap<Coords, SearchNode, S>>() + hashmap_heap_bytes(close)
 }
 
 fn reconstruct_path<C: ClosedSet>(close: &C, mut current: Coords) -> Vec<Coords> {
@@ -192,7 +145,6 @@ where
     let mut expansions: u64 = 0;
     let mut generated: u64 = 0;
     while let Some(current) = open.pop_min() {
-        
         let current_g = close.get(current.coords).unwrap().g;
         //Se compara de forma directa el g acutal con el mejor g encontrado en el close
         if current.g > current_g {

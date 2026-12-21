@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use crate::a_star::{Coords, SearchNode};
-use crate::closed_set::ClosedSet;
+use crate::closed::ClosedSet;
 
 // acumulado de una corrida de A*: tiempo y cantidad de operaciones sobre el Closed
 #[derive(Clone, Copy, Default, Debug)]

@@ -1,41 +1,22 @@
 mod a_star;
-mod benchmark;
-mod direct_addressing;
-mod closed_set;
-mod distances_types;
-mod hasher;
-mod judy;
-mod judy_rapido;
-mod map_visualization;
-mod memory_counter;
-mod open_list;
-mod open_time;
-mod radix_alt;
-mod read_files;
-mod robin_hood;
-mod search_functions;
-mod testing_functions;
-mod timed;
-mod veb;
-mod write_files;
+mod archivos;
+mod closed;
+mod experimentos;
+mod heuristicas;
+mod medicion;
+mod open;
+mod visualizacion;
 
+//Lo de abajo solo lo usan las corridas comentadas en main: se deja importado para poder
+//descomentarlas sin tocar nada más
 #[allow(unused_imports)]
 use std::collections::HashMap;
-
 #[allow(unused_imports)]
-use crate::a_star::{Coords, SearchNode};
+use crate::a_star::{Coords, CustomMap, SearchNode};
 #[allow(unused_imports)]
-use crate::hasher::CoordBuild;
+use crate::closed::{hasher::CoordBuild, judy::Judy, judy_rapido::JudyRapido, robin_hood::RobinHood};
 #[allow(unused_imports)]
-use crate::judy::Judy;
-#[allow(unused_imports)]
-use crate::judy_rapido::JudyRapido;
-#[allow(unused_imports)]
-use crate::robin_hood::RobinHood;
-#[allow(unused_imports)]
-use crate::testing_functions::test_astar_correctnes;
-
-type CustomMap = [[bool; 2048]; 2048];
+use crate::experimentos::{benchmark_closed, corridas_closed::{self, test_astar_correctnes}, corridas_open};
 
 fn main() {
     // Sin --release los tiempos no son comparables.
@@ -44,17 +25,13 @@ fn main() {
         std::process::exit(1);
     }
 
-    let mut array: Box<CustomMap> = vec![[false; 2048]; 2048].into_boxed_slice().try_into().unwrap();
+    let mut array: Box<CustomMap> = vec![[false; a_star::LADO_MAPA]; a_star::LADO_MAPA].into_boxed_slice().try_into().unwrap();
 
     //################################ RECORDAR CAMBIAR ITERACIÓN AL CORRER ######################################
 
     // ---------------- open (corridas de las estructuras de la open) ----------------
-    // read_files::read_map(&mut array, "maps/arena2.map");
-    // let star_time = Instant::now();
-    // let _ = testing_functions::test_visualizer(&mut array);
-    // let finish = star_time.elapsed().as_millis();
-    // print!("{}ms", finish)
-    testing_functions::correr_corridas(&mut array);
+    corridas_open::correr_corridas(&mut array);
+    // corridas_open::correr_combinaciones(&mut array, "combinaciones", corridas_open::Modo::Cronometrada);
 
     // ---------------- closed (corridas de las estructuras del closed) ----------------
     // tradicionales
@@ -77,11 +54,11 @@ fn main() {
     // test_astar_correctnes::<RobinHood>(&mut array, "robin_hood", "terrain", 1, true);
     // test_astar_correctnes::<Judy>(&mut array, "judy", "terrain", 1, true);
 
-    // benchmark::micro_directo();
-    // benchmark::bench_directo(&mut array, "tradicionales", "brc201d.map.scen", 5, 100);
+    // benchmark_closed::micro_directo();
+    // benchmark_closed::bench_directo(&mut array, "tradicionales", "brc201d.map.scen", 5, 100);
 
-    // testing_functions::test_one_map::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "tradicionales", "brc201d.map.scen");
-    // testing_functions::test_one_map::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "tradicionales", "brc201d.map.scen");
-    // testing_functions::test_one_map::<RobinHood>(&mut array, "robin_hood", "tradicionales", "Crossroads.map.scen");
-    // testing_functions::test_one_map::<Judy>(&mut array, "judy", "tradicionales", "brc201d.map.scen");
+    // corridas_closed::test_one_map::<HashMap<Coords, SearchNode>>(&mut array, "hashmap", "tradicionales", "brc201d.map.scen");
+    // corridas_closed::test_one_map::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "tradicionales", "brc201d.map.scen");
+    // corridas_closed::test_one_map::<RobinHood>(&mut array, "robin_hood", "tradicionales", "Crossroads.map.scen");
+    // corridas_closed::test_one_map::<Judy>(&mut array, "judy", "tradicionales", "brc201d.map.scen");
 }
