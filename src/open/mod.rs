@@ -165,10 +165,7 @@ impl OpenList for RadixHeapOpen{
     }
 
     fn pop_min(&mut self) -> Option<SearchNode>{
-        match self.pop(){
-            Some(res)=>{Some(res.1)},
-            None =>{None},
-        }
+        self.pop().map(|res| res.1)
     }
 
     fn size_in_bytes(&self) -> usize{
