@@ -1,0 +1,58 @@
+# A* con distintas estructuras para la open y el closed
+
+A* sobre grillas de 8 vecinos (sin corner cutting, heurística octil) con mapas de [movingai.com](https://movingai.com/benchmarks/grids.html). El algoritmo es uno solo y genérico: la open y el closed se eligen como parámetros de tipo, así que cada estructura se mide haciendo exactamente la misma búsqueda.
+
+## Estructura
+
+```
+src/
+  main.rs              elige qué corrida se hace (las demás quedan comentadas)
+  a_star.rs            el algoritmo, SearchNode y AStarResults
+  heuristicas.rs       octil (la que se usa) y euclidiana
+  open/                trait OpenList y sus implementaciones
+    mod.rs             BinaryHeap, RadixHeap (crate), RadixAltRound, vEB, QuickHeap (AVX2 y escalar)
+    radix_alt.rs       radix heap propio con máscara de buckets no vacíos
+    veb.rs             árbol de van Emde Boas
+  closed/              trait ClosedSet y sus implementaciones
+    mod.rs             HashMap con SipHash y con el hash de Robin Hood
+    robin_hood.rs      tabla Robin Hood propia
+    hasher.rs          el hash de Robin Hood como Hasher para HashMap
+    judy.rs            arreglo Judy
+    judy_rapido.rs     variante de Judy que pide memoria en bloques más grandes
+    direct_addressing.rs  direccionamiento directo por bloques de 16 a 2048 de lado
+  medicion/            envoltorios que miden sin cambiar la estructura
+    memoria.rs         allocator que cuenta bytes, Medido, SinTamanos y el tamaño de un HashMap
+    tiempo_open.rs     Cronometrado (el del informe) y la medición por resta
+    tiempo_closed.rs   Timed, cronómetro en cada get e insert del closed
+  experimentos/        lo que se llama desde main
+    corridas_open.rs   corridas de la open, reanudables, y pares open + closed
+    corridas_closed.rs corridas del closed
+    benchmark_closed.rs  comparaciones rápidas del closed por consola
+  archivos/
+    lectura.rs         lee .map y .scen
+    escritura.rs       escribe los .tsv de resultados
+  visualizacion.rs     dibuja una búsqueda en PNG (para depurar, no lo usa ninguna corrida)
+vendor/
+  radix-heap/          crate radix-heap, se mide tal cual
+  quickheap/           QuickHeap con un backend escalar agregado para compararlo sin SIMD
+maps/                  mapas por colección (DragonAges, Starcraft, Mazes)
+scripts/               análisis en Python de los resultados
+```
+
+## Cómo correr
+
+Los escenarios no van en el repo. Hay que bajar los `.scen` de movingai y dejarlos en `test_data/<colección>/`, con el mismo nombre de subcarpeta que en `maps/` (por ejemplo `maps/Starcraft/x.map` y `test_data/Starcraft/x.map.scen`).
+
+```
+cargo run --release
+```
+
+En debug el programa se niega a correr, porque los tiempos no serían comparables. Para cambiar de corrida se edita `main.rs`. Las corridas de la open se pueden cortar y relanzar: siguen desde el mapa en que iban, y un candado en `test_result/EN_CURSO` impide que corran dos copias a la vez.
+
+## Análisis
+
+Los scripts se corren desde la raíz del repo y leen `test_result/`:
+
+1. `scripts/deduplicar-busquedas.py` limpia `test_result/busquedas/` y deja el resultado en `test_result/busquedas_unicas/`.
+2. `scripts/analisis-informe.py` arma las tablas y figuras del informe en `generated_output/`.
+3. `scripts/validar-distancias.py` revisa que la distancia encontrada coincida con la del `.scen`.
