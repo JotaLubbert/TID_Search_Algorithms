@@ -47,7 +47,17 @@ Los escenarios no van en el repo. Hay que bajar los `.scen` de movingai y dejarl
 cargo run --release
 ```
 
-En debug el programa se niega a correr, porque los tiempos no serían comparables. Si se compila en una CPU con AVX-512 (`target-cpu=native` en el cluster), las corridas agregan `quick-heap-avx512`; en una CPU sin AVX-512 esa estructura no corre. Para compilar para el cluster desde otra máquina hay que indicar su CPU y el `--target`, para que las dependencias que se compilan y ejecutan durante la compilación no usen AVX-512: `RUSTFLAGS="-C target-cpu=icelake-server" cargo build --release --target x86_64-unknown-linux-gnu` (el binario queda en `target/x86_64-unknown-linux-gnu/release/`). Para cambiar de corrida se edita `main.rs`. Las corridas de la open se pueden cortar y relanzar: siguen desde el mapa en que iban, y un candado en `test_result/EN_CURSO` impide que corran dos copias a la vez.
+En debug el programa se niega a correr, porque los tiempos no serían comparables. Si se compila en una CPU con AVX-512 (`target-cpu=native` en el cluster), las corridas agregan `quick-heap-avx512`; en una CPU sin AVX-512 esa estructura no corre. Para compilar para el cluster desde otra máquina hay que indicar su CPU y el `--target`, para que las dependencias que se compilan y ejecutan durante la compilación no usen AVX-512: `RUSTFLAGS="-C target-cpu=icelake-server" cargo build --release --target x86_64-unknown-linux-gnu` (el binario queda en `target/x86_64-unknown-linux-gnu/release/`). Sin argumentos, el programa hace la corrida que está en `main.rs`. Las corridas de la open se pueden cortar y relanzar: siguen desde el mapa en que iban, y un candado en `test_result/EN_CURSO` impide que corran dos copias a la vez.
+
+### Una combinación por línea de comandos (cluster)
+
+Con argumentos se corre una sola combinación de open y closed, sin recompilar:
+
+```
+./target/release/SearchAlgorithms --open quick-heap --closed judy --salida cluster_1 [--modo cronometrada] [--coleccion Starcraft]
+```
+
+`--help` lista los nombres válidos. Los resultados quedan en `test_result/<salida>/<open>+<closed>/`, junto con el progreso, el candado (`EN_CURSO`) y la marca de terminada (`TERMINADA`) de esa combinación; con `--coleccion`, esos tres archivos llevan el nombre de la colección. Así se pueden lanzar varias combinaciones, o varias colecciones de una misma combinación, en trabajos distintos sin que se pisen. El candado guarda el nodo: si lo dejó otro nodo, el programa no puede saber si sigue corriendo y pide borrarlo a mano. Con `--modo completa`, las búsquedas van a `test_result/busquedas/<open>+<closed>/`, como en la corrida de siempre.
 
 ## Análisis
 

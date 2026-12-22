@@ -1,5 +1,6 @@
 //Corridas de la open: A* con el closed de siempre (HashMap) o con pares (open, closed), sobre todos
 //los escenarios de test_data/. Se pueden cortar y relanzar: siguen desde el mapa en que iban.
+//correr_combo corre una sola combinación elegida por línea de comandos (ver cli.rs).
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -9,8 +10,12 @@ use crate::a_star::CustomMap;
 use crate::a_star::{Coords, SearchNode, a_star};
 use crate::archivos::escritura;
 use crate::archivos::lectura::{MapStats, decode_scen, read_folders, read_lines, read_map};
+use crate::cli::{self, Arguments};
 use crate::closed::ClosedSet;
+use crate::closed::direct_addressing::{Direct, Direct16, Direct32, Direct64, Direct128};
 use crate::closed::hasher::CoordBuild;
+use crate::closed::judy::Judy;
+use crate::closed::judy_rapido::JudyRapido;
 use crate::closed::robin_hood::RobinHood;
 use crate::heuristicas::octile_distance;
 use crate::medicion::memoria::{Medido, SinTamanos};
@@ -46,7 +51,8 @@ fn paso_de(coleccion: &str) -> usize {
 const CORRIDAS: &[(&str, Modo)] = &[("cronometrada", Modo::Cronometrada)];
 const RESULTADOS: &str = "test_result";
 const BUSQUEDAS: &str = "test_result/busquedas";
-//mientras el programa corre, este archivo guarda su número de proceso (ver tomar_candado)
+//mientras corre correr_corridas o correr_combinaciones, este archivo guarda el nodo y el número de
+//proceso (ver tomar_candado). correr_combo usa uno propio por combinación
 const CANDADO: &str = "test_result/EN_CURSO";
 
 //QuickHeap con AVX-512 corre solo si el binario se compiló con AVX-512 activado (por ejemplo con
@@ -54,7 +60,8 @@ const CANDADO: &str = "test_result/EN_CURSO";
 //AVX-512 se caería, así que en ese caso la corrida es la de siempre, sin esta estructura
 const CON_AVX512: bool = cfg!(target_feature = "avx512f");
 
-//las estructuras que se comparan, en el orden en que corren en cada escenario
+//las estructuras que se comparan, en el orden en que corren en cada escenario. Son también las opens
+//que acepta --open (ver correr_combo)
 fn estructuras() -> Vec<&'static str> {
     let mut nombres = vec![
         <BinaryHeapOpen as OpenList>::NAME,
@@ -104,19 +111,26 @@ fn mapa_pendiente(carpetas: &[String], nombres: &[String], destino: &str, escena
 //carga cada mapa con escenarios y le pasa a `correr` sus escenarios (ya muestreados), uno por uno,
 //junto con "colección/archivo.scen", que es donde van sus resultados dentro de cada estructura, y
 //el número del escenario en el .scen (desde 0, sin la línea de la versión).
-//Se salta los mapas que ya están completos en `carpetas` y anota el avance en salida/progreso.txt
-fn recorrer_escenarios(map: &mut CustomMap, salida: &str, carpetas: &[String], nombres: &[String], mut correr: impl FnMut(&CustomMap, MapStats, &str, usize)) {
+//Se salta los mapas que ya están completos en `carpetas` y anota el avance en `progreso` (la ruta del
+//archivo). Con `coleccion` recorre solo esa colección (puede ser una de EXCLUIDAS); sin ella, todas
+//menos las EXCLUIDAS
+fn recorrer_escenarios(map: &mut CustomMap, progreso: &str, coleccion: Option<&str>, carpetas: &[String], nombres: &[String], mut correr: impl FnMut(&CustomMap, MapStats, &str, usize)) {
     let inicio = Instant::now();
-    fs::create_dir_all(salida).expect("no se pudo crear la carpeta de la corrida");
+    if let Some(carpeta) = Path::new(progreso).parent() {
+        fs::create_dir_all(carpeta).expect("no se pudo crear la carpeta de la corrida");
+    }
     let mut progreso = fs::OpenOptions::new().create(true).append(true)
-        .open(format!("{salida}/progreso.txt")).expect("no se pudo abrir progreso.txt");
+        .open(progreso).expect("no se pudo abrir el archivo de progreso");
     let mut anotar = |texto: String| {
         println!("{texto}");
         let _ = std::io::Write::write_all(&mut progreso, format!("{texto}\n").as_bytes());
     };
 
     let mut colecciones: Vec<String> = read_folders(SCEN_DIR).into_iter()
-        .filter(|nombre| Path::new(SCEN_DIR).join(nombre).is_dir() && !EXCLUIDAS.contains(&nombre.as_str()))
+        .filter(|nombre| Path::new(SCEN_DIR).join(nombre).is_dir() && match coleccion {
+            Some(pedida) => nombre == pedida,
+            None => !EXCLUIDAS.contains(&nombre.as_str()),
+        })
         .collect();
     colecciones.sort();
     for coleccion in colecciones {
@@ -253,43 +267,67 @@ fn run_open_struct_save<OpenType: OpenList>(map: &CustomMap, stats: MapStats, de
     run_map_struct_save::<OpenType, HashMap<Coords, SearchNode>>(map, stats, destino, escenario, salida, modo, OpenType::NAME);
 }
 
-//Impide que corran dos copias del programa a la vez sobre test_result: las dos escribirían en los
-//mismos archivos y competirían por la CPU (pasó en la corrida del 26 al 30 de noviembre). Crea
-//CANDADO con el número de proceso; si ya existe y ese proceso sigue vivo, termina el programa. Si el
-//proceso ya no existe (la copia anterior se cortó), el candado quedó huérfano y se reemplaza.
+//Impide que corran dos copias del programa a la vez sobre los mismos resultados: las dos escribirían en
+//los mismos archivos y competirían por la CPU (pasó en la corrida del 26 al 30 de noviembre). Crea el
+//archivo `candado` con el nodo y el número de proceso; si ya existe y ese proceso sigue vivo, termina
+//el programa. Si el proceso ya no existe (la copia anterior se cortó), el candado quedó huérfano y se
+//reemplaza. Si lo dejó otro nodo del cluster no hay cómo saber si sigue vivo (/proc es de cada nodo),
+//así que el programa termina y pide borrarlo a mano.
 //create_new crea el archivo solo si no existe, en un paso, así que dos copias lanzadas al mismo
 //tiempo no pueden pasar las dos
-fn tomar_candado() {
-    fs::create_dir_all(RESULTADOS).expect("no se pudo crear la carpeta de resultados");
+fn tomar_candado(candado: &str) {
+    if let Some(carpeta) = Path::new(candado).parent() {
+        fs::create_dir_all(carpeta).expect("no se pudo crear la carpeta de resultados");
+    }
+    let este_nodo = nodo();
     for _ in 0..2 {
-        match fs::OpenOptions::new().write(true).create_new(true).open(CANDADO) {
+        match fs::OpenOptions::new().write(true).create_new(true).open(candado) {
             Ok(mut archivo) => {
-                std::io::Write::write_all(&mut archivo, std::process::id().to_string().as_bytes())
+                std::io::Write::write_all(&mut archivo, format!("{este_nodo} {}", std::process::id()).as_bytes())
                     .expect("no se pudo escribir el candado");
                 return;
             }
             Err(_) => {
-                let pid = fs::read_to_string(CANDADO).unwrap_or_default();
-                //el proceso sigue vivo si /proc/<pid> existe y es este mismo programa (Linux)
-                let vivo = fs::read_to_string(format!("/proc/{}/comm", pid.trim()))
-                    .is_ok_and(|nombre| nombre.starts_with("SearchAlgorithm"));
-                if vivo {
-                    eprintln!("Ya hay una copia del programa corriendo (proceso {}). Si no es así, borra {CANDADO}.", pid.trim());
+                let contenido = fs::read_to_string(candado).unwrap_or_default();
+                //"nodo pid"; los candados de antes guardaban solo el pid, de este mismo equipo
+                let (dueño, pid) = match contenido.split_whitespace().collect::<Vec<_>>()[..] {
+                    [dueño, pid] => (dueño.to_string(), pid.to_string()),
+                    [pid] => (este_nodo.clone(), pid.to_string()),
+                    _ => (este_nodo.clone(), String::new()),
+                };
+                if dueño != este_nodo {
+                    eprintln!("El candado {candado} es del proceso {pid} del nodo {dueño}. Si ya no está corriendo, bórralo.");
                     std::process::exit(1);
                 }
-                println!("Candado huérfano del proceso {}: se reemplaza", pid.trim());
-                let _ = fs::remove_file(CANDADO);
+                //el proceso sigue vivo si /proc/<pid> existe y es este mismo programa (Linux)
+                let vivo = !pid.is_empty() && fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .is_ok_and(|nombre| nombre.starts_with("SearchAlgorithm"));
+                if vivo {
+                    eprintln!("Ya hay una copia del programa corriendo (proceso {pid}). Si no es así, borra {candado}.");
+                    std::process::exit(1);
+                }
+                println!("Candado huérfano del proceso {pid}: se reemplaza");
+                let _ = fs::remove_file(candado);
             }
         }
     }
-    panic!("no se pudo tomar el candado {CANDADO}");
+    panic!("no se pudo tomar el candado {candado}");
+}
+
+//nombre de este equipo (en el cluster, el nodo); sin espacios, porque va en el candado separado por uno
+fn nodo() -> String {
+    fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|nombre| nombre.trim().replace(char::is_whitespace, "_"))
+        .ok()
+        .filter(|nombre| !nombre.is_empty())
+        .unwrap_or_else(|| "desconocido".to_string())
 }
 
 //corre las CORRIDAS, una después de otra. Una corrida terminada deja el archivo TERMINADA en su
 //carpeta; al relanzar el programa se salta las terminadas y sigue la que quedó a medias desde el
 //mapa en que iba
 pub fn correr_corridas(map: &mut CustomMap) {
-    tomar_candado();
+    tomar_candado(CANDADO);
     for &(carpeta, modo) in CORRIDAS {
         let salida = format!("{RESULTADOS}/{carpeta}");
         let marca = format!("{salida}/TERMINADA");
@@ -315,7 +353,7 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
         Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
     };
     let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
-    recorrer_escenarios(map, salida, &carpetas, &nombres, |map, stats, destino, escenario| {
+    recorrer_escenarios(map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
         run_open_struct_save::<BinaryHeapOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<RadixHeapOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<RadixAltRoundOpen>(map, stats, destino, escenario, salida, modo);
@@ -344,7 +382,7 @@ macro_rules! correr_pares {
             Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
         };
         let nombres: Vec<String> = vec![$(nombre_combo::<$o, $c>()),+];
-        recorrer_escenarios($map, salida, &carpetas, &nombres, |map, stats, destino, escenario| {
+        recorrer_escenarios($map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
             $( run_map_struct_save::<$o, $c>(map, stats, destino, escenario, salida, modo, &nombre_combo::<$o, $c>()); )+
         });
     }};
@@ -353,7 +391,7 @@ macro_rules! correr_pares {
 //Como correr_corridas, pero con pares (open, closed). Deja los resultados en test_result/<carpeta>/<open>+<closed>/
 //y marca la corrida con TERMINADA. Uso: correr_combinaciones(&mut array, "combinaciones", Modo::Cronometrada)
 pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
-    tomar_candado();
+    tomar_candado(CANDADO);
     let salida = format!("{RESULTADOS}/{carpeta}");
     let marca = format!("{salida}/TERMINADA");
     if Path::new(&marca).exists() {
@@ -376,3 +414,109 @@ pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
     let _ = fs::remove_file(CANDADO);
 }
 
+//################ una combinación (open, closed) elegida por línea de comandos (ver cli.rs) ################
+//Las estructuras son parámetros genéricos, que se fijan al compilar. Para elegirlas con un texto, un
+//match traduce cada nombre a su tipo: el primero fija la open y el segundo el closed. El compilador
+//genera una copia de A* para cada combinación y todas quedan en el mismo ejecutable; al correr, el
+//match solo elige cuál se usa. Para agregar una estructura: una línea en su match y su nombre en
+//nombres_open o nombres_closed.
+
+type HmSip = HashMap<Coords, SearchNode>;
+type HmRobin = HashMap<Coords, SearchNode, CoordBuild>;
+
+//opens que acepta --open: las mismas de la corrida de siempre (quick-heap-avx512 solo si se compiló con AVX-512)
+pub fn nombres_open() -> Vec<&'static str> {
+    estructuras()
+}
+
+//closed que acepta --closed, en el mismo orden que el match de elegir_closed
+pub fn nombres_closed() -> Vec<&'static str> {
+    vec![
+        <HmSip as ClosedSet>::NAME,
+        <HmRobin as ClosedSet>::NAME,
+        RobinHood::NAME,
+        Judy::NAME,
+        JudyRapido::NAME,
+        Direct::NAME,
+        Direct16::NAME,
+        Direct32::NAME,
+        Direct64::NAME,
+        Direct128::NAME,
+    ]
+}
+
+pub fn correr_combo(map: &mut CustomMap, args: &Arguments) {
+    match args.open.as_str() {
+        n if n == BinaryHeapOpen::NAME => elegir_closed::<BinaryHeapOpen>(map, args),
+        n if n == RadixHeapOpen::NAME => elegir_closed::<RadixHeapOpen>(map, args),
+        n if n == RadixAltRoundOpen::NAME => elegir_closed::<RadixAltRoundOpen>(map, args),
+        n if n == VebOpen::NAME => elegir_closed::<VebOpen>(map, args),
+        n if n == QuickHeapOpen::NAME => elegir_closed::<QuickHeapOpen>(map, args),
+        n if n == QuickHeapScalarOpen::NAME => elegir_closed::<QuickHeapScalarOpen>(map, args),
+        n if n == QuickHeapAvx512Open::NAME => {
+            //se compila siempre, pero sin AVX-512 activado sus intrínsecos no van en línea y en una CPU
+            //sin AVX-512 se caería al correr
+            if !CON_AVX512 {
+                cli::error("quick-heap-avx512 necesita un binario compilado con AVX-512 (target-cpu=native en una CPU que lo tenga)");
+            }
+            elegir_closed::<QuickHeapAvx512Open>(map, args)
+        }
+        otro => cli::error(&format!("open desconocida: {otro}")),
+    }
+}
+
+fn elegir_closed<O: OpenList>(map: &mut CustomMap, args: &Arguments) {
+    match args.closed.as_str() {
+        n if n == <HmSip as ClosedSet>::NAME => correr::<O, HmSip>(map, args),
+        n if n == <HmRobin as ClosedSet>::NAME => correr::<O, HmRobin>(map, args),
+        n if n == RobinHood::NAME => correr::<O, RobinHood>(map, args),
+        n if n == Judy::NAME => correr::<O, Judy>(map, args),
+        n if n == JudyRapido::NAME => correr::<O, JudyRapido>(map, args),
+        n if n == Direct::NAME => correr::<O, Direct>(map, args),
+        n if n == Direct16::NAME => correr::<O, Direct16>(map, args),
+        n if n == Direct32::NAME => correr::<O, Direct32>(map, args),
+        n if n == Direct64::NAME => correr::<O, Direct64>(map, args),
+        n if n == Direct128::NAME => correr::<O, Direct128>(map, args),
+        otro => cli::error(&format!("closed desconocido: {otro}")),
+    }
+}
+
+//Corre una combinación sobre todos los escenarios (o los de una colección), como correr_pares! con un
+//solo par. Deja los resultados en test_result/<salida>/<open>+<closed>/, y ahí también su candado, su
+//progreso y su marca de terminada. Con --coleccion, esos tres archivos llevan el nombre de la colección:
+//así se pueden correr colecciones de la misma combinación en trabajos distintos sin pisarse
+fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
+    if let Some(coleccion) = &args.coleccion
+        && !Path::new(SCEN_DIR).join(coleccion).is_dir()
+    {
+        cli::error(&format!("no existe la colección {SCEN_DIR}/{coleccion}"));
+    }
+    let nombre = nombre_combo::<O, C>();
+    let salida = format!("{RESULTADOS}/{}", args.salida);
+    let carpeta = format!("{salida}/{nombre}");
+    let sufijo = args.coleccion.as_ref().map_or(String::new(), |c| format!("_{c}"));
+    let marca = format!("{carpeta}/TERMINADA{sufijo}");
+    if Path::new(&marca).exists() {
+        println!("{nombre}{sufijo}: ya estaba terminada ({marca})");
+        return;
+    }
+    let candado = format!("{carpeta}/EN_CURSO{sufijo}");
+    tomar_candado(&candado);
+    println!("Combinación {nombre} ({:?}) en {carpeta}", args.mode);
+
+    //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
+    let carpetas = match args.mode {
+        Modo::Completa => vec![BUSQUEDAS.to_string(), salida.clone()],
+        Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.clone()],
+    };
+    let inicio = Instant::now();
+    recorrer_escenarios(map, &format!("{carpeta}/progreso{sufijo}.txt"), args.coleccion.as_deref(), &carpetas, &[nombre.clone()],
+        |map, stats, destino, escenario| {
+            run_map_struct_save::<O, C>(map, stats, destino, escenario, &salida, args.mode, &nombre);
+        });
+    let minutos = inicio.elapsed().as_secs() / 60;
+    fs::write(&marca, format!("{:?}, {} h {:02} min desde el último lanzamiento\n", args.mode, minutos / 60, minutos % 60))
+        .expect("no se pudo escribir la marca de terminada");
+    let _ = fs::remove_file(&candado);
+    println!("{nombre}{sufijo} terminada");
+}

@@ -6,6 +6,7 @@ mod heuristicas;
 mod medicion;
 mod open;
 mod visualizacion;
+mod cli;
 
 //Lo de abajo solo lo usan las corridas comentadas en main: se deja importado para poder
 //descomentarlas sin tocar nada más
@@ -36,7 +37,16 @@ fn main() {
         }
     }
 
+    //con argumentos se corre una sola combinación (open, closed): así se usa en el cluster (ver cli.rs).
+    //Se leen antes de reservar el mapa para que --help y los errores salgan de inmediato
+    let argumentos = (std::env::args().len() > 1).then(cli::read_args);
+
     let mut array: Box<CustomMap> = vec![[false; a_star::LADO_MAPA]; a_star::LADO_MAPA].into_boxed_slice().try_into().unwrap();
+
+    if let Some(argumentos) = argumentos {
+        corridas_open::correr_combo(&mut array, &argumentos);
+        return;
+    }
 
     //################################ RECORDAR CAMBIAR ITERACIÓN AL CORRER ######################################
 
