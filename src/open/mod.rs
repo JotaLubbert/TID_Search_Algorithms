@@ -10,7 +10,10 @@ use crate::a_star::SearchNode;
 use crate::medicion::memoria::hashmap_heap_bytes;
 use radix_alt::RadixHeap;
 use veb::{FastHashMap, VebTree};
+#[allow(unused_imports)]
+pub use bucket_queue::{BucketQueueListaOpen, BucketQueueOpen};
 
+pub mod bucket_queue;
 pub mod radix_alt;
 pub mod veb;
 

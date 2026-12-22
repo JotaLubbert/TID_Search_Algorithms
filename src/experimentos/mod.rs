@@ -3,5 +3,6 @@
 //- corridas_closed: estructuras del closed
 //- benchmark_closed: comparaciones rápidas del closed, por consola
 pub mod benchmark_closed;
+pub mod benchmark_open;
 pub mod corridas_closed;
 pub mod corridas_open;

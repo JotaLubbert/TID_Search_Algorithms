@@ -16,7 +16,7 @@ use crate::a_star::{Coords, CustomMap, SearchNode};
 #[allow(unused_imports)]
 use crate::closed::{hasher::CoordBuild, judy::Judy, judy_rapido::JudyRapido, robin_hood::RobinHood};
 #[allow(unused_imports)]
-use crate::experimentos::{benchmark_closed, corridas_closed::{self, test_astar_correctnes}, corridas_open};
+use crate::experimentos::{benchmark_closed, benchmark_open, corridas_closed::{self, test_astar_correctnes}, corridas_open};
 
 fn main() {
     // Sin --release los tiempos no son comparables.
@@ -32,6 +32,8 @@ fn main() {
     // ---------------- open (corridas de las estructuras de la open) ----------------
     corridas_open::correr_corridas(&mut array);
     // corridas_open::correr_combinaciones(&mut array, "combinaciones", corridas_open::Modo::Cronometrada);
+    // radix heap contra bucket queue, con escenarios al azar (no necesita test_data/)
+    // benchmark_open::comparar(&mut array, &["DragonAges", "Starcraft", "Mazes"], 10, 5, 5, "bench_open.tsv");
 
     // ---------------- closed (corridas de las estructuras del closed) ----------------
     // tradicionales
