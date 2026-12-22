@@ -15,7 +15,7 @@ use crate::closed::robin_hood::RobinHood;
 use crate::heuristicas::octile_distance;
 use crate::medicion::memoria::{Medido, SinTamanos};
 use crate::medicion::tiempo_open::{Cronometrado, calibrar_reloj};
-use crate::open::{BinaryHeapOpen, OpenList, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
+use crate::open::{BinaryHeapOpen, OpenList, QuickHeapAvx512Open, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
 
 //cada colección de mapas es una subcarpeta con el mismo nombre en maps/ y en test_data/
 //(ej. maps/Starcraft/x.map y test_data/Starcraft/x.map.scen)
@@ -49,15 +49,26 @@ const BUSQUEDAS: &str = "test_result/busquedas";
 //mientras el programa corre, este archivo guarda su número de proceso (ver tomar_candado)
 const CANDADO: &str = "test_result/EN_CURSO";
 
+//QuickHeap con AVX-512 corre solo si el binario se compiló con AVX-512 activado (por ejemplo con
+//target-cpu=native en el cluster). Sin eso sus intrínsecos no se compilan en línea y en una CPU sin
+//AVX-512 se caería, así que en ese caso la corrida es la de siempre, sin esta estructura
+const CON_AVX512: bool = cfg!(target_feature = "avx512f");
+
 //las estructuras que se comparan, en el orden en que corren en cada escenario
-const ESTRUCTURAS: [&str; 6] = [
-    <BinaryHeapOpen as OpenList>::NAME,
-    <RadixHeapOpen as OpenList>::NAME,
-    <RadixAltRoundOpen as OpenList>::NAME,
-    <VebOpen as OpenList>::NAME,
-    <QuickHeapOpen as OpenList>::NAME,
-    <QuickHeapScalarOpen as OpenList>::NAME,
-];
+fn estructuras() -> Vec<&'static str> {
+    let mut nombres = vec![
+        <BinaryHeapOpen as OpenList>::NAME,
+        <RadixHeapOpen as OpenList>::NAME,
+        <RadixAltRoundOpen as OpenList>::NAME,
+        <VebOpen as OpenList>::NAME,
+        <QuickHeapOpen as OpenList>::NAME,
+        <QuickHeapScalarOpen as OpenList>::NAME,
+    ];
+    if CON_AVX512 {
+        nombres.push(<QuickHeapAvx512Open as OpenList>::NAME);
+    }
+    nombres
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Modo {
@@ -303,7 +314,7 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
         Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
     };
-    let nombres: Vec<String> = ESTRUCTURAS.iter().map(|e| e.to_string()).collect();
+    let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
     recorrer_escenarios(map, salida, &carpetas, &nombres, |map, stats, destino, escenario| {
         run_open_struct_save::<BinaryHeapOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<RadixHeapOpen>(map, stats, destino, escenario, salida, modo);
@@ -311,6 +322,9 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
         run_open_struct_save::<VebOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<QuickHeapOpen>(map, stats, destino, escenario, salida, modo);
         run_open_struct_save::<QuickHeapScalarOpen>(map, stats, destino, escenario, salida, modo); // el mismo QuickHeap sin SIMD
+        if CON_AVX512 {
+            run_open_struct_save::<QuickHeapAvx512Open>(map, stats, destino, escenario, salida, modo); // el mismo QuickHeap con vectores de 512 bits
+        }
     });
 }
 

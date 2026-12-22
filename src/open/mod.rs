@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use std::iter;
 use std::mem::size_of;
 
-use quickheap::{Avx2, ConfigurableSimdQuickHeap, Scalar, SimdElem};
+use quickheap::{Avx2, Avx512, ConfigurableSimdQuickHeap, Scalar, SimdElem};
 
 use crate::a_star::SearchNode;
 use crate::medicion::memoria::hashmap_heap_bytes;
@@ -76,8 +76,10 @@ pub struct RadixAltRoundOpen {
 //  elijan al azar
 //- slot_of[seq] dice en qué slot de slots quedó ese nodo (los slots se reutilizan con free_slots,
 //  pero seq no, así que el orden de salida no depende de qué slot toque)
-//S elige cómo compara la cola: Avx2 (4 claves por instrucción) o Scalar (el mismo algoritmo de a una
-//clave, agregado en vendor/quickheap). Así la diferencia entre las dos es solo el SIMD.
+//S elige cómo compara la cola: Avx2 (4 claves por instrucción), Avx512 (8 claves por instrucción) o
+//Scalar (el mismo algoritmo de a una clave, agregado en vendor/quickheap). Así la diferencia entre
+//ellas es solo el SIMD. Avx512 solo rinde si el binario se compila con AVX-512 activado (target-cpu
+//de una CPU que lo tenga); sin eso, las corridas no la usan (ver ESTRUCTURAS en corridas_open.rs)
 pub struct QuickHeapBase<S: QuickBackend> {
     heap: ConfigurableSimdQuickHeap<u64, S>,
     slots: Vec<SearchNode>,
@@ -85,6 +87,7 @@ pub struct QuickHeapBase<S: QuickBackend> {
     slot_of: Vec<u32>,
 }
 pub type QuickHeapOpen = QuickHeapBase<Avx2>;
+pub type QuickHeapAvx512Open = QuickHeapBase<Avx512>;
 pub type QuickHeapScalarOpen = QuickHeapBase<Scalar>;
 
 //un backend de la cola y la carpeta donde van sus resultados
@@ -93,6 +96,9 @@ pub trait QuickBackend: SimdElem<u64> {
 }
 impl QuickBackend for Avx2 {
     const NAME: &'static str = "quick-heap";
+}
+impl QuickBackend for Avx512 {
+    const NAME: &'static str = "quick-heap-avx512";
 }
 impl QuickBackend for Scalar {
     const NAME: &'static str = "quick-heap-scalar";

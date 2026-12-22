@@ -10,7 +10,7 @@ src/
   a_star.rs            el algoritmo, SearchNode y AStarResults
   heuristicas.rs       octil (la que se usa) y euclidiana
   open/                trait OpenList y sus implementaciones
-    mod.rs             BinaryHeap, RadixHeap (crate), RadixAltRound, vEB, QuickHeap (AVX2 y escalar)
+    mod.rs             BinaryHeap, RadixHeap (crate), RadixAltRound, vEB, QuickHeap (AVX2, AVX-512 y escalar)
     radix_alt.rs       radix heap propio con máscara de buckets no vacíos
     veb.rs             árbol de van Emde Boas
   closed/              trait ClosedSet y sus implementaciones
@@ -47,7 +47,7 @@ Los escenarios no van en el repo. Hay que bajar los `.scen` de movingai y dejarl
 cargo run --release
 ```
 
-En debug el programa se niega a correr, porque los tiempos no serían comparables. Para cambiar de corrida se edita `main.rs`. Las corridas de la open se pueden cortar y relanzar: siguen desde el mapa en que iban, y un candado en `test_result/EN_CURSO` impide que corran dos copias a la vez.
+En debug el programa se niega a correr, porque los tiempos no serían comparables. Si se compila en una CPU con AVX-512 (`target-cpu=native` en el cluster), las corridas agregan `quick-heap-avx512`; en una CPU sin AVX-512 esa estructura no corre. Para compilar para el cluster desde otra máquina hay que indicar su CPU y el `--target`, para que las dependencias que se compilan y ejecutan durante la compilación no usen AVX-512: `RUSTFLAGS="-C target-cpu=icelake-server" cargo build --release --target x86_64-unknown-linux-gnu` (el binario queda en `target/x86_64-unknown-linux-gnu/release/`). Para cambiar de corrida se edita `main.rs`. Las corridas de la open se pueden cortar y relanzar: siguen desde el mapa en que iban, y un candado en `test_result/EN_CURSO` impide que corran dos copias a la vez.
 
 ## Análisis
 

@@ -25,6 +25,17 @@ fn main() {
         std::process::exit(1);
     }
 
+    //Compilado con AVX-512 (target-cpu de una CPU que lo tiene): si esta CPU no lo tiene, el programa
+    //se caería con "illegal instruction" sin decir por qué
+    #[cfg(target_feature = "avx512f")]
+    {
+        let faltan = avx512_faltantes();
+        if !faltan.is_empty() {
+            eprintln!("ERROR: el programa se compiló con AVX-512 y esta CPU no tiene {}. Compílalo en esta máquina (target-cpu=native).", faltan.join(", "));
+            std::process::exit(1);
+        }
+    }
+
     let mut array: Box<CustomMap> = vec![[false; a_star::LADO_MAPA]; a_star::LADO_MAPA].into_boxed_slice().try_into().unwrap();
 
     //################################ RECORDAR CAMBIAR ITERACIÓN AL CORRER ######################################
@@ -61,4 +72,35 @@ fn main() {
     // corridas_closed::test_one_map::<HashMap<Coords, SearchNode, CoordBuild>>(&mut array, "hashmap_hash_robin", "tradicionales", "brc201d.map.scen");
     // corridas_closed::test_one_map::<RobinHood>(&mut array, "robin_hood", "tradicionales", "Crossroads.map.scen");
     // corridas_closed::test_one_map::<Judy>(&mut array, "judy", "tradicionales", "brc201d.map.scen");
+}
+
+//Extensiones de AVX-512 con que se compiló el programa y que esta CPU (o el sistema operativo) no tiene.
+//No usa is_x86_feature_detected!: si la extensión está activada al compilar, esa macro responde true
+//sin preguntarle a la CPU, que es justo el caso que hay que revisar. Por eso le pregunta con cpuid
+#[cfg(target_feature = "avx512f")]
+#[allow(unused_unsafe)] //según la versión de Rust, __cpuid y __cpuid_count son o no unsafe
+fn avx512_faltantes() -> Vec<&'static str> {
+    use std::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
+
+    let max_hoja = unsafe { __cpuid(0) }.eax;
+    let hoja1 = unsafe { __cpuid(1) };
+    //el sistema operativo tiene que guardar los registros de AVX-512 al cambiar de proceso: XCR0 con
+    //los bits de SSE, AVX, máscaras y los ZMM (0xE6). XCR0 solo se puede leer si OSXSAVE está encendido
+    let osxsave = hoja1.ecx & (1 << 27) != 0;
+    let so_ok = osxsave && unsafe { _xgetbv(0) } & 0xE6 == 0xE6;
+    let ebx7 = if max_hoja >= 7 { unsafe { __cpuid_count(7, 0) }.ebx } else { 0 };
+
+    //(extensión, si se compiló con ella, su bit en cpuid hoja 7 EBX)
+    let extensiones = [
+        ("avx512f", cfg!(target_feature = "avx512f"), 16),
+        ("avx512dq", cfg!(target_feature = "avx512dq"), 17),
+        ("avx512cd", cfg!(target_feature = "avx512cd"), 28),
+        ("avx512bw", cfg!(target_feature = "avx512bw"), 30),
+        ("avx512vl", cfg!(target_feature = "avx512vl"), 31),
+    ];
+    extensiones
+        .iter()
+        .filter(|&&(_, compilada, bit)| compilada && !(so_ok && ebx7 & (1 << bit) != 0))
+        .map(|&(nombre, _, _)| nombre)
+        .collect()
 }
