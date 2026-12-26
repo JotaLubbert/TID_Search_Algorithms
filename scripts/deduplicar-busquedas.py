@@ -21,11 +21,16 @@ Definiciones de los conteos (por estructura x colección):
 Uso: python scripts/deduplicar-busquedas.py [--salida DIR] [--mapas N]   (--mapas N: solo N mapas por
 colección, para pruebas; con eso se omiten los chequeos de conteos totales)
 """
-import argparse, math, os, sys
+import argparse, gzip, math, os, sys
 from collections import Counter, defaultdict
 from hashlib import blake2b
 import numpy as np
 import pandas as pd
+
+
+def plano_o_gz(ruta):
+    """El .tsv, o su versión comprimida .tsv.gz si el plano ya no está (pandas lee los dos)."""
+    return ruta if os.path.exists(ruta) else ruta + ".gz"
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # raíz del repo (el script vive en scripts/)
 ESTRUCTURAS = ["binary-heap", "radix-heap", "radix-alt-round", "veb-tree", "quick-heap", "quick-heap-scalar"]
@@ -51,7 +56,7 @@ def cargar_scen(col, mapa):
 
 def cargar_crono(est, col, mapa, n):
     """Arrays start/goal/expansions por escenario de la cronometrada; valida que esté completa."""
-    df = pd.read_csv(f"{RAIZ}/test_result/cronometrada/{est}/{col}/{mapa}.tsv", sep="\t",
+    df = pd.read_csv(plano_o_gz(f"{RAIZ}/test_result/cronometrada/{est}/{col}/{mapa}.tsv"), sep="\t",
                      usecols=["escenario", "start_x", "start_y", "goal_x", "goal_y", "expansions"],
                      dtype="int64")
     if len(df) != n or df["escenario"].duplicated().any() or set(df["escenario"]) != set(range(n)):
@@ -117,10 +122,10 @@ def main():
             for m in mapas:
                 sc = scens[m]; n = len(sc)
                 cr = cargar_crono(est, col, m, n)
-                ruta = f"{RAIZ}/test_result/busquedas/{est}/{col}/{m}.tsv"
+                ruta = plano_o_gz(f"{RAIZ}/test_result/busquedas/{est}/{col}/{m}.tsv")
                 guardadas = {}   # escenario -> (campos[:14], hash del path)
                 if os.path.exists(ruta):
-                    with open(ruta, "rb") as f:
+                    with (gzip.open(ruta, "rb") if ruta.endswith(".gz") else open(ruta, "rb")) as f:
                         primera = True
                         for raw in f:
                             linea = raw.rstrip(b"\r\n").decode("latin-1")

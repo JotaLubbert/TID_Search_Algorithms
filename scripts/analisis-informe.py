@@ -28,6 +28,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+
+def tsvs(carpeta):
+    """Los .tsv de <carpeta>/<colección>/, planos o comprimidos (.tsv.gz: pandas los lee igual)."""
+    return sorted(p for p in carpeta.glob("*/*.tsv*") if p.name.endswith((".tsv", ".tsv.gz")))
 import matplotlib
 matplotlib.use("Agg")  # solo guarda imágenes, no abre ventanas
 import matplotlib.pyplot as plt
@@ -358,7 +363,7 @@ class Datos:
 
     # --- escenarios y pasada cronometrada ---
     def cargar_escenarios_y_cronometrada(self):
-        archivos = {s: sorted((p.parent.name, p.name) for p in (CRONOMETRADA / s).glob("*/*.tsv")
+        archivos = {s: sorted((p.parent.name, p.name.removesuffix(".gz")) for p in tsvs(CRONOMETRADA / s)
                               if p.parent.name in COLECCIONES) for s in ESTRUCTURAS}
         claves = archivos[BASE]
         for s in ESTRUCTURAS:
@@ -418,8 +423,8 @@ class Datos:
         se queda con la primera. Comprueba que start/goal coincidan con el .scen."""
         trozos = []
         malas = 0
-        for p in sorted((raiz / estructura).glob("*/*.tsv")):
-            clave = (p.parent.name, p.name)
+        for p in tsvs(raiz / estructura):
+            clave = (p.parent.name, p.name.removesuffix(".gz"))
             if p.parent.name not in COLECCIONES:
                 continue
             if clave not in self.offset:

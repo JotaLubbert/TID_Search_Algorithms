@@ -74,18 +74,21 @@ pub enum Modo {
 //corrida. Un mapa a medias (la corrida se cortó mientras se escribía) se borra entero, en todas las
 //estructuras y esas carpetas, para correrlo de nuevo: así, al relanzar, la corrida sigue donde iba
 fn mapa_pendiente(carpetas: &[String], nombres: &[String], destino: &str, escenarios: usize) -> bool {
-    let rutas: Vec<String> = carpetas.iter()
-        .flat_map(|carpeta| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}.tsv")))
+    let bases: Vec<String> = carpetas.iter()
+        .flat_map(|carpeta| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}")))
         .collect();
-    //el encabezado más una fila por escenario, cada una terminada en salto de línea
-    let completo = |ruta: &String| {
-        fs::read(ruta).is_ok_and(|bytes| bytes.iter().filter(|&&c| c == b'\n').count() == escenarios + 1)
-    };
-    if rutas.iter().all(completo) {
+    //el encabezado más una fila por escenario, cada una terminada en salto de línea. Vale el .tsv plano
+    //o el .tsv.gz
+    let completo = |base: &String| escritura::lineas_tsv(base) == Some(escenarios + 1);
+    if bases.iter().all(completo) {
+        //un .tsv plano completo (la corrida se cortó justo al comprimirlo) se comprime ahora
+        for base in &bases {
+            escritura::comprimir_tsv(base);
+        }
         return false;
     }
-    for ruta in &rutas {
-        let _ = fs::remove_file(ruta);
+    for base in &bases {
+        escritura::borrar_tsv(base);
     }
     true
 }
@@ -133,6 +136,12 @@ fn recorrer_escenarios(map: &mut CustomMap, salida: &str, carpetas: &[String], n
             read_map(map, &format!("{MAPS_DIR}/{coleccion}/{map_name}"));
             for (escenario, line) in escenarios.into_iter().skip(1).enumerate().step_by(paso) {
                 correr(map, decode_scen(line), &destino, escenario);
+            }
+            //el mapa terminó: sus .tsv pasan a .tsv.gz
+            for carpeta in carpetas {
+                for nombre in nombres {
+                    escritura::comprimir_tsv(&format!("{carpeta}/{nombre}/{destino}"));
+                }
             }
             let minutos = inicio.elapsed().as_secs() / 60;
             anotar(format!("Finish map: {coleccion}/{map_name} ({} h {:02} min)", minutos / 60, minutos % 60));

@@ -92,7 +92,7 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
         println!("[{} · {}] ({}/{}) {}", label, salida, i + 1, total, scen_files);
 
         // se descartan las filas parciales de una corrida cortada
-        let _ = std::fs::remove_file(format!("test_result/{}/{}.tsv", destino, scen_files));
+        escritura::borrar_tsv(&format!("test_result/{}/{}", destino, scen_files));
 
         let map_dir = format!("{}/{}", maps_dir, maptowork);
         let data_in_dir = format!("{}/{}", scen_dir, scen_files);
@@ -135,6 +135,8 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
                 closed,
             );
         }
+        //el mapa terminó: su .tsv pasa a .tsv.gz
+        escritura::comprimir_tsv(&format!("test_result/{}/{}", destino, scen_files));
         marcar_completo(&completos, scen_files);
     }
 }
@@ -148,7 +150,7 @@ pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str,
     let destino = format!("{}/{}", label, grupo);
 
     // borra el resultado anterior para no duplicar filas
-    let _ = std::fs::remove_file(format!("test_result/{}/{}.tsv", destino, scen_name));
+    escritura::borrar_tsv(&format!("test_result/{}/{}", destino, scen_name));
 
     let (_height, _width) = read_map(map, &map_dir);
     for (i, line) in read_lines(&data_in_dir).into_iter().enumerate() {

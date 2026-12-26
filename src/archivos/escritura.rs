@@ -1,5 +1,6 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 use crate::a_star::{AStarResults, Coords};
@@ -163,4 +164,48 @@ pub fn create_stat_file(
     }
     let mut file = OpenOptions::new().append(true).open(&rout_file).unwrap();
     let _ = writeln!(file, "{}", text_to_write);
+}
+
+//---- compresión de los .tsv ----
+//Los .tsv se escriben planos mientras corre cada mapa (así un corte no deja un gzip corrupto y se puede
+//seguir agregando filas). Al terminar el mapa se pasan a .tsv.gz y se borra el plano. `base` es la ruta
+//sin el .tsv (igual que `ruta` en escribir_busqueda). Los scripts de Python leen el .gz directo.
+
+//comprime base.tsv en base.tsv.gz. Escribe primero un .tmp y lo renombra, así que si se corta a la mitad
+//el .tsv plano sigue intacto. Si no puede, detiene el programa en vez de perder filas sin avisar
+pub fn comprimir_tsv(base: &str) {
+    let plano = format!("{base}.tsv");
+    if !Path::new(&plano).is_file() {
+        return;
+    }
+    let gz = format!("{plano}.gz");
+    let tmp = format!("{gz}.tmp");
+    let mut entrada = File::open(&plano).unwrap_or_else(|e| panic!("no se pudo abrir {plano}: {e}"));
+    let salida = File::create(&tmp).unwrap_or_else(|e| panic!("no se pudo crear {tmp}: {e}"));
+    let mut codificador = GzEncoder::new(salida, Compression::default());
+    io::copy(&mut entrada, &mut codificador).unwrap_or_else(|e| panic!("no se pudo comprimir {plano}: {e}"));
+    codificador.finish().unwrap_or_else(|e| panic!("no se pudo terminar {tmp}: {e}"));
+    fs::rename(&tmp, &gz).unwrap_or_else(|e| panic!("no se pudo renombrar {tmp}: {e}"));
+    fs::remove_file(&plano).unwrap_or_else(|e| panic!("no se pudo borrar {plano}: {e}"));
+}
+
+//cuántos saltos de línea tiene base.tsv (o base.tsv.gz si ya se comprimió); None si no existe ninguno
+pub fn lineas_tsv(base: &str) -> Option<usize> {
+    let plano = format!("{base}.tsv");
+    let contar = |bytes: &[u8]| bytes.iter().filter(|&&c| c == b'\n').count();
+    if let Ok(bytes) = fs::read(&plano) {
+        return Some(contar(&bytes));
+    }
+    let archivo = File::open(format!("{plano}.gz")).ok()?;
+    let mut bytes = Vec::new();
+    //un gz cortado no se puede leer entero: cuenta como incompleto
+    GzDecoder::new(archivo).read_to_end(&mut bytes).ok()?;
+    Some(contar(&bytes))
+}
+
+//borra base.tsv y base.tsv.gz (y un .tmp huérfano), para rehacer un mapa
+pub fn borrar_tsv(base: &str) {
+    for ext in ["tsv", "tsv.gz", "tsv.gz.tmp"] {
+        let _ = fs::remove_file(format!("{base}.{ext}"));
+    }
 }
