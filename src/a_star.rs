@@ -143,7 +143,11 @@ where
     open.insert(start_node);
     let mut expansions: u64 = 0;
     let mut generated: u64 = 0;
+    //pops lleva la cuenta de lo que sale de la open: así open_nodes se saca sin recorrerla (en el vEB
+    //recorrerla entraría en el tiempo de la búsqueda)
+    let mut pops: u64 = 0;
     while let Some(current) = open.pop_min() {
+        pops += 1;
         let current_g = close.get(current.coords).unwrap().g;
         //Se compara de forma directa el g acutal con el mejor g encontrado en el close
         if current.g > current_g {
@@ -156,7 +160,8 @@ where
             let open_bytes = open.size_in_bytes();
             let open_used_bytes = open.used_bytes();
             let close_bytes = close.size_in_bytes();
-            let open_nodes = open.nodes().count();
+            //entradas que entraron (la inicial y las generadas) menos las que salieron
+            let open_nodes = (1 + generated - pops) as usize;
             let close_nodes = close.len();
             let open_node_bytes = open_nodes * size_of::<Reverse<SearchNode>>();
             let close_node_bytes = close_nodes * size_of::<SearchNode>();

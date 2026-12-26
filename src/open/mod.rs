@@ -5,6 +5,8 @@ use std::iter;
 use std::mem::size_of;
 
 use quickheap::{Avx2, ConfigurableSimdQuickHeap, Scalar, SimdElem};
+#[cfg(target_feature = "avx512f")]
+use quickheap::Avx512;
 
 use crate::a_star::SearchNode;
 use crate::medicion::memoria::hashmap_heap_bytes;
@@ -86,6 +88,10 @@ pub struct QuickHeapBase<S: QuickBackend> {
 }
 pub type QuickHeapOpen = QuickHeapBase<Avx2>;
 pub type QuickHeapScalarOpen = QuickHeapBase<Scalar>;
+//solo existe si se compila con AVX-512 (target-cpu=native en una CPU que lo tenga, ver .cargo/config.toml)
+#[cfg(target_feature = "avx512f")]
+#[allow(dead_code)]
+pub type QuickHeapAvx512Open = QuickHeapBase<Avx512>;
 
 //un backend de la cola y la carpeta donde van sus resultados
 pub trait QuickBackend: SimdElem<u64> {
@@ -93,6 +99,10 @@ pub trait QuickBackend: SimdElem<u64> {
 }
 impl QuickBackend for Avx2 {
     const NAME: &'static str = "quick-heap";
+}
+#[cfg(target_feature = "avx512f")]
+impl QuickBackend for Avx512 {
+    const NAME: &'static str = "quick-heap-avx512";
 }
 impl QuickBackend for Scalar {
     const NAME: &'static str = "quick-heap-scalar";
@@ -321,4 +331,68 @@ impl<S: QuickBackend> OpenList for QuickHeapBase<S>{
 //número de inserción guardado (invertido) en los 32 bits bajos de una entrada
 fn seq_of(entry: u64) -> usize {
     (u32::MAX as u64 - (entry & SEQ_MASK)) as usize
+}
+
+
+//Consistencia de las colas: con las mismas inserciones y extracciones, todas tienen que sacar los
+//mismos nodos en el mismo orden que BinaryHeapOpen (menor clave primero y, a igual clave, el último
+//insertado). Las f se cuantizan para que haya muchísimos empates.
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    struct Xor(u64);
+    impl Xor {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+
+    //secuencia de (inserta | extrae) con rachas largas de inserciones, como A*
+    fn secuencia<O: OpenList>(semilla: u64, pasos: usize, f_max: u64, cuantos: u64) -> Vec<(u32, u32)> {
+        let mut rng = Xor(semilla);
+        let mut open = O::default();
+        let mut salida = Vec::new();
+        let mut id = 0u32;
+        for _ in 0..pasos {
+            let racha = 1 + rng.next() % 40;
+            for _ in 0..racha {
+                let f = (rng.next() % (f_max * cuantos)) as f64 / cuantos as f64;
+                open.insert(SearchNode::new((id, id / 7), f, 0.0, None));
+                id += 1;
+            }
+            for _ in 0..(rng.next() % (racha + 10)) {
+                if let Some(n) = open.pop_min() { salida.push(n.coords); }
+            }
+        }
+        while let Some(n) = open.pop_min() { salida.push(n.coords); }
+        assert_eq!(salida.len(), id as usize, "{} perdió o duplicó nodos", O::NAME);
+        salida
+    }
+
+    fn comparar(semilla: u64, pasos: usize, f_max: u64, cuantos: u64) {
+        let base = secuencia::<BinaryHeapOpen>(semilla, pasos, f_max, cuantos);
+        assert_eq!(base, secuencia::<QuickHeapScalarOpen>(semilla, pasos, f_max, cuantos), "scalar distinto");
+        assert_eq!(base, secuencia::<QuickHeapOpen>(semilla, pasos, f_max, cuantos), "avx2 distinto");
+        #[cfg(target_feature = "avx512f")]
+        assert_eq!(base, secuencia::<QuickHeapAvx512Open>(semilla, pasos, f_max, cuantos), "avx512 distinto");
+    }
+
+    #[test]
+    fn colas_coinciden_con_muchos_empates() {
+        for semilla in 1..=6 { comparar(semilla * 0x9E37_79B9_7F4A_7C15, 400, 50, 4); }
+    }
+
+    #[test]
+    fn colas_coinciden_con_f_grandes() {
+        for semilla in 1..=4 { comparar(semilla * 0xD1B5_4A32_D192_ED03, 400, 16_000, 1000); }
+    }
+
+    #[test]
+    fn colas_coinciden_con_todo_empatado() {
+        comparar(7, 300, 1, 1);
+    }
 }
