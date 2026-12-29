@@ -16,7 +16,7 @@ use crate::medicion::tiempo_closed::{self as timed, Timed};
 use crate::open::BinaryHeapOpen;
 
 pub const GRUPOS: [(&str, &str, &str); 3] = [
-    ("tradicionales", "test_data", "maps"),
+    ("tradicionales", "test_data", "maps/DragonAges"),
     ("laberintos", "maze_scen", "maps"),
     ("terrain", "terrain_scen", "maps"),
 ];
@@ -183,4 +183,6 @@ pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str,
             closed,
         );
     }
+    // el mapa terminó: su .tsv pasa a .tsv.gz
+    escritura::comprimir_tsv(&format!("test_result/{}/{}", destino, scen_name));
 }

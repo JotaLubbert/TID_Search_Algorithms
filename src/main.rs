@@ -30,9 +30,12 @@ fn main() {
     //################################ RECORDAR CAMBIAR ITERACIÓN AL CORRER ######################################
 
     // ---------------- open (corridas de las estructuras de la open) ----------------
-    corridas_open::correr_corridas(&mut array);
+    // corridas_open::correr_corridas(&mut array);
     // corridas_open::correr_combinaciones(&mut array, "combinaciones", corridas_open::Modo::Cronometrada);
 
+
+    // corridas_open::correr_corridas(&mut array);
+    corridas_closed::test_one_map::<Judy>(&mut array, "judy", "tradicionales", "brc201d.map.scen");
     // ---------------- closed (corridas de las estructuras del closed) ----------------
     // tradicionales
     // test_astar_correctnes::<JudyRapido>(&mut array, "judy_rapido", "tradicionales", 5, false);

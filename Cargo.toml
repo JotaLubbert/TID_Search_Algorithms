@@ -8,3 +8,4 @@ image = "0.25.10"
 imageproc = "0.27.0"
 radix-heap = { path = "vendor/radix-heap" }
 quickheap = { path = "vendor/quickheap" }
+flate2 = "1"
