@@ -19,7 +19,6 @@ use crate::closed::judy_rapido::JudyRapido;
 use crate::closed::robin_hood::RobinHood;
 use crate::heuristicas::octile_distance;
 use crate::medicion::memoria::{Medido, SinTamanos};
-use crate::medicion::tiempo_open::{Cronometrado, calibrar_reloj};
 use crate::open::{BinaryHeapOpen, OpenList, QuickHeapAvx512Open, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
 
 //cada colección de mapas es una subcarpeta con el mismo nombre en maps/ y en test_data/
@@ -41,14 +40,14 @@ fn paso_de(coleccion: &str) -> usize {
 //qué corridas se hacen, en orden, y dónde queda cada cosa (ver archivos/escritura.rs):
 //- test_result/busquedas: lo que no cambia entre corridas (camino, expansiones, memoria). Lo escribe
 //  una corrida Completa
-//- test_result/<carpeta>: los tiempos de esa corrida. Completa = tiempo total y tiempo de la open con
-//  cronómetro; SoloBusqueda = solo el tiempo total de la búsqueda limpia
+//- test_result/<carpeta>: el tiempo total de la búsqueda limpia en esa corrida
 //Del 26 al 30 de noviembre se corrieron ("corrida_1", Completa), ("corrida_2", SoloBusqueda) y
 //("corrida_3", SoloBusqueda), pero con dos copias del programa en paralelo, así que sus tiempos se
 //midieron compitiendo por la CPU. El 30 de noviembre se empezó ("limpia", SoloBusqueda) con una sola
-//copia y se detuvo a propósito tras 9 mapas. Para tener el tiempo total y el de la open a tiempo para
-//el informe, se corre una sola pasada con cronómetro por búsqueda (Modo::Cronometrada)
-const CORRIDAS: &[(&str, Modo)] = &[("cronometrada", Modo::Cronometrada)];
+//copia y se detuvo a propósito tras 9 mapas. Para el informe se corrió una sola pasada con cronómetro
+//en cada operación de la open ("cronometrada"); ese método se sacó del código, y el tiempo de cada
+//estructura queda para la medición por resta (ver medicion/tiempo_open.rs)
+const CORRIDAS: &[(&str, Modo)] = &[("solo_busqueda", Modo::SoloBusqueda)];
 const RESULTADOS: &str = "test_result";
 const BUSQUEDAS: &str = "test_result/busquedas";
 //mientras corre correr_corridas o correr_combinaciones, este archivo guarda el nodo y el número de
@@ -79,13 +78,10 @@ fn estructuras() -> Vec<&'static str> {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Modo {
-    //búsqueda limpia (tiempo total y memoria) más una pasada con cronómetro (tiempo de la open)
+    //búsqueda limpia (tiempo total y memoria) y escribe busquedas
     Completa,
     //solo la búsqueda limpia
     SoloBusqueda,
-    //solo la pasada con cronómetro: da el tiempo total (algo inflado por las lecturas del reloj) y el
-    //tiempo de la open en la misma búsqueda. No escribe busquedas
-    Cronometrada,
 }
 
 //true si a este mapa le falta algo en alguna estructura, en alguna de las `carpetas` que escribe la
@@ -170,35 +166,6 @@ fn recorrer_escenarios(map: &mut CustomMap, progreso: &str, coleccion: Option<&s
 fn run_map_struct_save<OpenType, CloseType>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo, nombre: &str)
 where OpenType: OpenList, CloseType: ClosedSet,
 {
-    //una sola pasada, con cronómetro en cada operación de la open (ver Cronometrado en medicion/tiempo_open.rs).
-    //Su tiempo total queda algo inflado por las lecturas del reloj (~16 ns por cada una), pero sale de
-    //la misma búsqueda que el tiempo de la open. SinTamanos deja fuera del tiempo el cálculo de los
-    //tamaños de la open al llegar a la meta (en el vEB recorre toda la estructura); la memoria ya
-    //está en test_result/busquedas
-    if modo == Modo::Cronometrada {
-        //la calibración va antes de empezar a contar el tiempo total
-        let reloj_ns = calibrar_reloj();
-        let star_time = Instant::now();
-        let cronometrada = a_star::<SinTamanos<Cronometrado<OpenType>>, CloseType, _>(
-            stats.start,
-            stats.goal,
-            map,
-            octile_distance
-        ).unwrap();
-        let execution_time = star_time.elapsed().as_nanos();
-        let cronometro = cronometrada.open.inner();
-        escritura::escribir_tiempo(
-            format!("{salida}/{nombre}/{destino}"),
-            escenario,
-            stats.start,
-            stats.goal,
-            cronometrada.expansions,
-            execution_time,
-            Some((cronometro.ns(), cronometro.intervalos(), reloj_ns)),
-        );
-        return;
-    }
-
     //1. búsqueda limpia, cronometrada entera: es el tiempo total (execution_time). La open va
     //envuelta en Medido, que registra el máximo de memoria que reservó (su costo no se nota en el
     //tiempo), y en SinTamanos, para que calcular sus tamaños al llegar a la meta no entre en el
@@ -213,31 +180,23 @@ where OpenType: OpenList, CloseType: ClosedSet,
     let execution_time = star_time.elapsed().as_nanos();
     let open_peak_bytes = astar_data.open.inner().peak_bytes();
 
-    //2. solo en la corrida completa: la misma búsqueda otra vez, con cronómetro en cada operación de
-    //la open (ver Cronometrado en medicion/tiempo_open.rs). Su tiempo total no se usa: el cronómetro lo alarga
-    let cronometro = if modo == Modo::Completa {
-        //la tabla de nodos de la búsqueda limpia (varios MB) ya se liberó al terminar a_star (el close
-        //no viaja en el resultado): su tamaño quedó en close_bytes
-        //lo mismo con la open de la búsqueda limpia (su máximo de memoria ya quedó guardado): así la
-        //open cronometrada no paga pedirle memoria nueva al sistema
+    //2. solo en la corrida completa: la misma búsqueda otra vez, sin SinTamanos, para los tamaños de la
+    //open al llegar a la meta (en la limpia, SinTamanos los dejó en 0). Su tiempo no se usa
+    if modo == Modo::Completa {
+        //la open de la búsqueda limpia ya no hace falta (su máximo de memoria ya quedó guardado): así
+        //esta pasada no paga pedirle memoria nueva al sistema
         drop(std::mem::take(&mut astar_data.open));
-        let reloj_ns = calibrar_reloj();
-        let cronometrada = a_star::<Cronometrado<OpenType>, CloseType, _>(
+        let con_tamanos = a_star::<OpenType, CloseType, _>(
             stats.start,
             stats.goal,
             map,
             octile_distance
         ).unwrap();
-        //tiene que ser la misma búsqueda; si no, el tiempo de la open no le corresponde
-        assert_eq!(astar_data.expansions, cronometrada.expansions, "la pasada con cronómetro no reprodujo la búsqueda de {nombre}");
-        //los tamaños de la open al llegar a la meta salen de esta pasada: en la limpia, SinTamanos
-        //los dejó en 0
-        astar_data.open_bytes = cronometrada.open_bytes;
-        astar_data.open_used_bytes = cronometrada.open_used_bytes;
-        Some((cronometrada.open.ns(), cronometrada.open.intervalos(), reloj_ns))
-    } else {
-        None
-    };
+        //tiene que ser la misma búsqueda; si no, los tamaños no le corresponden
+        assert_eq!(astar_data.expansions, con_tamanos.expansions, "la segunda pasada no reprodujo la búsqueda de {nombre}");
+        astar_data.open_bytes = con_tamanos.open_bytes;
+        astar_data.open_used_bytes = con_tamanos.open_used_bytes;
+    }
 
     //lo que no cambia entre corridas se escribe una sola vez, en la corrida completa
     if modo == Modo::Completa {
@@ -258,7 +217,6 @@ where OpenType: OpenList, CloseType: ClosedSet,
         stats.goal,
         astar_data.expansions,
         execution_time,
-        cronometro,
     );
 }
 
@@ -350,7 +308,7 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
     //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
     let carpetas = match modo {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-        Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
+        Modo::SoloBusqueda => vec![salida.to_string()],
     };
     let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
     recorrer_escenarios(map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
@@ -379,7 +337,7 @@ macro_rules! correr_pares {
         let modo: Modo = $modo;
         let carpetas = match modo {
             Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-            Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.to_string()],
+            Modo::SoloBusqueda => vec![salida.to_string()],
         };
         let nombres: Vec<String> = vec![$(nombre_combo::<$o, $c>()),+];
         recorrer_escenarios($map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
@@ -389,7 +347,7 @@ macro_rules! correr_pares {
 }
 
 //Como correr_corridas, pero con pares (open, closed). Deja los resultados en test_result/<carpeta>/<open>+<closed>/
-//y marca la corrida con TERMINADA. Uso: correr_combinaciones(&mut array, "combinaciones", Modo::Cronometrada)
+//y marca la corrida con TERMINADA. Uso: correr_combinaciones(&mut array, "combinaciones", Modo::SoloBusqueda)
 pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
     tomar_candado(CANDADO);
     let salida = format!("{RESULTADOS}/{carpeta}");
@@ -507,7 +465,7 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
     //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
     let carpetas = match args.mode {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.clone()],
-        Modo::SoloBusqueda | Modo::Cronometrada => vec![salida.clone()],
+        Modo::SoloBusqueda => vec![salida.clone()],
     };
     let inicio = Instant::now();
     recorrer_escenarios(map, &format!("{carpeta}/progreso{sufijo}.txt"), args.coleccion.as_deref(), &carpetas, &[nombre.clone()],

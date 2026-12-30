@@ -138,8 +138,8 @@ impl<Open: OpenList> OpenList for Medido<Open> {
 //los tamaños que A* le pide al llegar a la meta (size_in_bytes y used_bytes), que devuelve en 0.
 //En el vEB calcularlos recorre todos sus grupos y su árbol, y ese recorrido quedaría dentro del
 //tiempo total, más largo mientras más grande la open: el vEB saldría más lento por medir su memoria.
-//Los tamaños se toman de la pasada con cronómetro, que hace la misma búsqueda y calcula esos
-//tamaños fuera de sus intervalos (ver run_map_struct_save en experimentos/corridas_open.rs)
+//Los tamaños se toman de una segunda pasada sin SinTamanos, que hace la misma búsqueda y cuyo
+//tiempo no se usa (ver run_map_struct_save en experimentos/corridas_open.rs)
 pub struct SinTamanos<Open> {
     open: Open,
 }

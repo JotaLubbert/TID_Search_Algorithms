@@ -4,7 +4,8 @@
 Por qué existe: dos copias del programa escribieron a la vez en los mismos .tsv, así que hay
 filas repetidas, líneas pegadas/cortadas, encabezados repetidos y filas perdidas. Aquí se conserva
 la PRIMERA fila válida de cada escenario (decisión del autor), se cuentan las demás copias, se
-cruza con el .scen y con test_result/cronometrada, y se escribe todo sin la columna `path`.
+cruza con el .scen y con los tiempos (por defecto test_result/solo_busqueda), y se escribe todo
+sin la columna `path`.
 
 Definiciones de los conteos (por estructura x colección):
   lineas_leidas       líneas del archivo sin contar el encabezado de la línea 1
@@ -16,10 +17,10 @@ Definiciones de los conteos (por estructura x colección):
   unicas              escenarios con al menos una fila válida (= filas escritas)
   duplicadas_*        copias válidas posteriores a la primera, idénticas (incluye path) o distintas
   faltantes           escenarios del .scen sin fila válida
-  discrepancias_cronometrada  filas conservadas cuyo start/goal/expansions no coinciden con la
-                      cronometrada (o que no existen allí)
-Uso: python scripts/deduplicar-busquedas.py [--salida DIR] [--mapas N]   (--mapas N: solo N mapas por
-colección, para pruebas; con eso se omiten los chequeos de conteos totales)
+  discrepancias_tiempos  filas conservadas cuyo start/goal/expansions no coinciden con los
+                      tiempos (o que no existen allí)
+Uso: python scripts/deduplicar-busquedas.py [--tiempos DIR] [--salida DIR] [--mapas N]
+(--mapas N: solo N mapas por colección, para pruebas; con eso se omiten los chequeos de conteos totales)
 """
 import argparse, math, os, sys
 from collections import Counter, defaultdict
@@ -49,13 +50,13 @@ def cargar_scen(col, mapa):
             out.append((c[4], c[5], c[6], c[7], f"{float(c[8]):.8f}"))
     return out
 
-def cargar_crono(est, col, mapa, n):
-    """Arrays start/goal/expansions por escenario de la cronometrada; valida que esté completa."""
-    df = pd.read_csv(f"{RAIZ}/test_result/cronometrada/{est}/{col}/{mapa}.tsv", sep="\t",
+def cargar_tiempos(tiempos, est, col, mapa, n):
+    """Arrays start/goal/expansions por escenario de la corrida de tiempos; valida que esté completa."""
+    df = pd.read_csv(f"{tiempos}/{est}/{col}/{mapa}.tsv", sep="\t",
                      usecols=["escenario", "start_x", "start_y", "goal_x", "goal_y", "expansions"],
                      dtype="int64")
     if len(df) != n or df["escenario"].duplicated().any() or set(df["escenario"]) != set(range(n)):
-        raise SystemExit(f"cronometrada incompleta/sucia: {est}/{col}/{mapa} ({len(df)} filas, {n} esperadas)")
+        raise SystemExit(f"tiempos incompletos/sucios: {est}/{col}/{mapa} ({len(df)} filas, {n} esperadas)")
     return df.set_index("escenario").sort_index().to_numpy()  # columnas: sx sy gx gy exp
 
 def parsear(linea, n):
@@ -84,10 +85,14 @@ def parsear(linea, n):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--tiempos", default=f"{RAIZ}/test_result/solo_busqueda",
+                    help="carpeta con los tiempos de cada estructura, para cruzar start/goal/expansions")
     ap.add_argument("--salida", default=f"{RAIZ}/test_result/busquedas_unicas")
     ap.add_argument("--mapas", type=int, default=None)
     a = ap.parse_args()
     salida = a.salida
+    if not os.path.isdir(a.tiempos):
+        sys.exit(f"ERROR: no existe {a.tiempos}")
     tmp = salida + ".parcial"
     for d in (salida, tmp):
         if os.path.exists(d):
@@ -116,7 +121,7 @@ def main():
             dif_cols = Counter()
             for m in mapas:
                 sc = scens[m]; n = len(sc)
-                cr = cargar_crono(est, col, m, n)
+                cr = cargar_tiempos(a.tiempos, est, col, m, n)
                 ruta = f"{RAIZ}/test_result/busquedas/{est}/{col}/{m}.tsv"
                 guardadas = {}   # escenario -> (campos[:14], hash del path)
                 if os.path.exists(ruta):
@@ -160,13 +165,13 @@ def main():
                         R["faltantes"] += 1
                         faltantes.append((est, col, m, e))
                         falt_set[est].add((col, m, e))
-                # cruce con cronometrada (start/goal/expansions)
+                # cruce con los tiempos (start/goal/expansions)
                 for e, (c, _) in guardadas.items():
                     esperado = cr[e]
                     obt = (int(c[1]), int(c[2]), int(c[3]), int(c[4]), int(c[8]))
                     if tuple(int(x) for x in esperado) != obt:
-                        R["discrepancias_cronometrada"] += 1
-                        disc_det.append((est, col, m, e, "cronometrada"))
+                        R["discrepancias_tiempos"] += 1
+                        disc_det.append((est, col, m, e, "tiempos"))
                 # salida: mismas columnas sin path, ordenadas por escenario
                 d = f"{tmp}/{est}/{col}"
                 os.makedirs(d, exist_ok=True)
@@ -181,7 +186,7 @@ def main():
 
     # --- tablas finales ---
     claves = ["lineas_leidas", "malformadas", "validas", "unicas", "duplicadas_identicas",
-              "duplicadas_distintas", "faltantes", "discrepancias_scen", "discrepancias_cronometrada"]
+              "duplicadas_distintas", "faltantes", "discrepancias_scen", "discrepancias_tiempos"]
     with open(f"{tmp}/resumen.tsv", "w") as o:
         o.write("estructura\tcoleccion\t" + "\t".join(claves) + "\n")
         for est, col, R in resumen:

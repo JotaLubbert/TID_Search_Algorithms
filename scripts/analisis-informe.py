@@ -3,24 +3,22 @@
 Una función por subsección de resultados.tex:
     4.1 validacion()      -> tab:res-validacion
     4.2 tiempo_total()    -> tab:res-tiempo-total, tab:res-tiempo-coleccion, tab:res-tiempo-dificultad, figuras
-    4.3 tiempo_open()     -> tab:res-open, tab:res-open-coleccion, figuras, QuickHeap vs QuickHeapScalar
     4.4 memoria()         -> tab:res-memoria, figura por dificultad
-    4.5 cronometro()      -> tab:res-cronometro
 La carga de datos va al principio y main() corre todo.
 
 Uso:
     nice .venv/bin/python scripts/analisis-informe.py                  # corrida final (exige busquedas_unicas/COMPLETO)
     nice .venv/bin/python scripts/analisis-informe.py --unicas DIR --salida DIR   # pruebas con otra carpeta
-    ... --secciones 4.1,4.5      # solo algunas subsecciones
+    ... --tiempos DIR            # otra carpeta de tiempos (por defecto test_result/solo_busqueda)
+    ... --secciones 4.1,4.4      # solo algunas subsecciones
 
 Salida (carpeta nueva; si ya existe el script se detiene): generated_output/informe_v5/{General,DragonAges,Starcraft}/
 con CSV y PNG, más generated_output/informe/cifras.md con todas las cifras en formato chileno.
 
 Definiciones (iguales a las de la metodología):
-    tiempo total corregido = execution_time - 2 * open_intervals * clock_overhead_ns
-    t_open                 = open_timer_ns  - open_intervals * clock_overhead_ns
+    tiempo total = execution_time de la búsqueda limpia
     cocientes pareados contra BinaryHeap en la misma búsqueda; el de tiempo solo donde BinaryHeap tardó
-    >= 50 µs (en tiempo corregido).
+    >= 50 µs.
 """
 import argparse
 import sys
@@ -34,14 +32,12 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
 from matplotlib.ticker import FuncFormatter
 from matplotlib.transforms import offset_copy
-from matplotlib.patches import Patch
 
 # ----------------------------------------------------------------------------------------------
 # Constantes
 # ----------------------------------------------------------------------------------------------
 RAIZ = Path(__file__).resolve().parent.parent  # raíz del repo (el script vive en scripts/)
-CRONOMETRADA = RAIZ / "test_result" / "cronometrada"
-LIMPIA = RAIZ / "test_result" / "limpia"
+TIEMPOS = RAIZ / "test_result" / "solo_busqueda"  # execution_time de cada estructura (corrida sin argumentos)
 UNICAS = RAIZ / "test_result" / "busquedas_unicas"
 SCEN = RAIZ / "test_data"
 SALIDA = RAIZ / "generated_output" / "informe_v5"
@@ -68,9 +64,7 @@ BH_BYTES_STRUCT = 32
 OPEN_MIN_TRAMO = 128        # las capacidades menores se juntan en un solo tramo
 MIN_POR_TRAMO = 50          # un tamaño con menos búsquedas no se dibuja
 
-COLS_CRONO = ["escenario", "start_x", "start_y", "goal_x", "goal_y", "expansions", "execution_time",
-              "open_timer_ns", "open_intervals", "clock_overhead_ns"]
-COLS_LIMPIA = ["escenario", "start_x", "start_y", "goal_x", "goal_y", "expansions", "execution_time"]
+COLS_TIEMPO = ["escenario", "start_x", "start_y", "goal_x", "goal_y", "expansions", "execution_time"]
 # path no se lee nunca (en busquedas pesa 20 GB); generated y path_len tampoco se usan
 COLS_UNICAS = ["escenario", "start_x", "start_y", "goal_x", "goal_y", "expected_distance", "actual_distance",
                "expansions", "open_bytes", "open_used_bytes", "open_peak_bytes", "close_bytes"]
@@ -89,7 +83,6 @@ ESTILO = {
 }
 NOMBRE = {s: ESTILO[s][0] for s in ESTRUCTURAS}
 PATRON = {"quick-heap-scalar": {"linestyle": (0, (4, 2)), "hatch": "////"}}
-GRIS_RESTO = "#bdbcb5"  # la parte de A* que no es la open
 INK = {"primary": "#0b0b0b", "secondary": "#52514e", "muted": "#898781",
        "grid": "#e1e0d9", "axis": "#c3c2b7", "surface": "#ffffff"}  # blanco, el color de la página del informe
 
@@ -287,12 +280,10 @@ class Cifras:
     ORDEN = ["sec:datos", "sec:mediciones", "sec:resultados", "sec:res-validacion", "tab:res-validacion",
              "sec:res-tiempo-general", "tab:res-tiempo-total", "sec:res-tiempo-coleccion",
              "tab:res-tiempo-coleccion", "sec:res-tiempo-dificultad", "tab:res-tiempo-dificultad",
-             "fig:res-tiempo-tamano-open", "sec:res-open-total", "tab:res-open", "sec:res-open-operacion",
-             "tab:res-open-coleccion", "fig:res-open-dificultad", "par:vectoriales", "sec:res-memoria",
-             "tab:res-memoria", "fig:res-memoria-dificultad", "sec:res-cronometro", "tab:res-cronometro"]
+             "fig:res-tiempo-tamano-open", "sec:res-memoria", "tab:res-memoria", "fig:res-memoria-dificultad"]
     TITULO = {"sec:datos": "metodologia.tex, Mapas y escenarios (cortes de dificultad)",
               "sec:mediciones": "metodologia.tex, Mediciones (\\falta pendientes)",
-              "sec:resultados": "Párrafo de entrada", "par:vectoriales": "Párrafo «Efecto de las instrucciones vectoriales»"}
+              "sec:resultados": "Párrafo de entrada"}
 
     def __init__(self):
         self.bloques = {}
@@ -321,14 +312,6 @@ def ic95(x):
     return Z * x.std(ddof=1) / np.sqrt(len(x))
 
 
-def fraccion_delta(o, t):
-    # p = media(o) / media(t), con el IC del método delta (ecuación eq:delta): residuos r_i = o_i - p * t_i
-    o, t = np.asarray(o, dtype=float), np.asarray(t, dtype=float)
-    p = o.mean() / t.mean()
-    r = o - p * t
-    return p, Z * r.std(ddof=1) / (np.sqrt(len(o)) * t.mean())
-
-
 def mediana(x):
     x = np.asarray(x, dtype=float)
     x = x[~np.isnan(x)]
@@ -351,19 +334,20 @@ class Datos:
     """Todo lo que usan las subsecciones. Los arreglos por estructura tienen largo N (un lugar por escenario
     del .scen, en orden colección/mapa/escenario), así que comparar estructuras es comparar posiciones."""
 
-    def __init__(self, ruta_unicas, usar_unicas=True):
-        self.cargar_escenarios_y_cronometrada()
+    def __init__(self, ruta_tiempos, ruta_unicas, usar_unicas=True):
+        self.ruta_tiempos = Path(ruta_tiempos)
+        self.cargar_escenarios_y_tiempos()
         self.cargar_unicas(ruta_unicas if usar_unicas else None)
         self.preparar_niveles()
 
-    # --- escenarios y pasada cronometrada ---
-    def cargar_escenarios_y_cronometrada(self):
-        archivos = {s: sorted((p.parent.name, p.name) for p in (CRONOMETRADA / s).glob("*/*.tsv")
+    # --- escenarios y tiempos ---
+    def cargar_escenarios_y_tiempos(self):
+        archivos = {s: sorted((p.parent.name, p.name) for p in (self.ruta_tiempos / s).glob("*/*.tsv")
                               if p.parent.name in COLECCIONES) for s in ESTRUCTURAS}
         claves = archivos[BASE]
         for s in ESTRUCTURAS:
             if archivos[s] != claves:
-                sys.exit(f"cronometrada: {s} no tiene los mismos mapas que {BASE}")
+                sys.exit(f"{self.ruta_tiempos.name}: {s} no tiene los mismos mapas que {BASE}")
         buckets, costos, coords, col, mapa = [], [], [], [], []
         self.offset, self.n_scen = {}, {}
         n = 0
@@ -387,29 +371,22 @@ class Datos:
         for i, c in enumerate(COLECCIONES):
             self.mask[c] = self.col == i
 
-        self.cron = {}
+        self.tiempo = {}
+        nombre = self.ruta_tiempos.name
         for s in ESTRUCTURAS:
-            df, dup, malas = self.leer_arbol(CRONOMETRADA, s, COLS_CRONO)
+            df, dup, malas = self.leer_arbol(self.ruta_tiempos, s, COLS_TIEMPO)
             if dup or malas:
-                sys.exit(f"cronometrada/{s}: {dup} duplicadas y {malas} filas incompletas (se esperaba 0)")
+                sys.exit(f"{nombre}/{s}: {dup} duplicadas y {malas} filas incompletas (se esperaba 0)")
             if not df["presente"].all():
-                sys.exit(f"cronometrada/{s}: faltan {(~df['presente']).sum()} búsquedas (se esperaba completa)")
-            t = df["execution_time"].to_numpy()
-            n_int = df["open_intervals"].to_numpy()
-            clk = df["clock_overhead_ns"].to_numpy()
-            self.cron[s] = {
-                "exp": df["expansions"].to_numpy(), "tot": t, "n_int": n_int, "clk": clk,
-                "tot_corr": t - 2 * n_int * clk,                              # tiempo total corregido
-                "t_open": df["open_timer_ns"].to_numpy() - n_int * clk,       # ecuación eq:tiempo-open
-            }
-            print(f"cronometrada/{s}: {len(df):,} búsquedas")
-        # razones de tiempo contra BinaryHeap, NaN donde BinaryHeap tardó menos de 50 µs (corregido)
-        base_c = self.cron[BASE]["tot_corr"]
-        self.filtro_tiempo = base_c >= UMBRAL_NS
-        self.razon_t, self.razon_t_sin = {}, {}
+                sys.exit(f"{nombre}/{s}: faltan {(~df['presente']).sum()} búsquedas (se esperaba completa)")
+            self.tiempo[s] = {"exp": df["expansions"].to_numpy(), "tot": df["execution_time"].to_numpy()}
+            print(f"{nombre}/{s}: {len(df):,} búsquedas")
+        # razones de tiempo contra BinaryHeap, NaN donde BinaryHeap tardó menos de 50 µs
+        base_t = self.tiempo[BASE]["tot"]
+        self.filtro_tiempo = base_t >= UMBRAL_NS
+        self.razon_t = {}
         for s in ESTRUCTURAS:
-            self.razon_t[s] = np.where(self.filtro_tiempo, self.cron[s]["tot_corr"] / np.where(self.filtro_tiempo, base_c, 1), np.nan)
-            self.razon_t_sin[s] = np.where(self.filtro_tiempo, self.cron[s]["tot"] / np.where(self.filtro_tiempo, self.cron[BASE]["tot"], 1), np.nan)
+            self.razon_t[s] = np.where(self.filtro_tiempo, self.tiempo[s]["tot"] / np.where(self.filtro_tiempo, base_t, 1), np.nan)
 
     def leer_arbol(self, raiz, estructura, columnas):
         """Lee <raiz>/<estructura>/<colección>/<mapa>.tsv y devuelve un DataFrame de largo N con las columnas
@@ -423,7 +400,7 @@ class Datos:
             if p.parent.name not in COLECCIONES:
                 continue
             if clave not in self.offset:
-                sys.exit(f"{p}: el mapa no está en la pasada cronometrada")
+                sys.exit(f"{p}: el mapa no está en la corrida de tiempos")
             df = pd.read_csv(p, sep="\t", usecols=columnas, dtype=np.float64, na_values=[""])
             antes = len(df)
             df = df.dropna()
@@ -533,13 +510,13 @@ def validacion(D, out, cif):
         m = D.mask[sc]
         n = int(m.sum())
         n_mapas = len(np.unique(D.mapa[m]))
-        exp_bh = D.cron[BASE]["exp"]
-        # en cronometrada están las 6 estructuras completas: comparar expansiones con BinaryHeap
-        ig_crono = np.logical_and.reduce([D.cron[s]["exp"] == exp_bh for s in OTRAS])
-        fila = {"analisis": etiqueta_scope(sc), "mapas": n_mapas, "busquedas_cronometrada_por_estructura": n,
+        exp_bh = D.tiempo[BASE]["exp"]
+        # en la corrida de tiempos están las 6 estructuras completas: comparar expansiones con BinaryHeap
+        ig_tiempos = np.logical_and.reduce([D.tiempo[s]["exp"] == exp_bh for s in OTRAS])
+        fila = {"analisis": etiqueta_scope(sc), "mapas": n_mapas, "busquedas_tiempos_por_estructura": n,
                 "expansiones_mediana": float(np.median(exp_bh[m])),
-                "iguales_a_base_cronometrada_pct": ig_crono[m].mean() * 100,
-                "iguales_a_base_cronometrada_distintas": int((~ig_crono[m]).sum())}
+                "iguales_a_base_tiempos_pct": ig_tiempos[m].mean() * 100,
+                "iguales_a_base_tiempos_distintas": int((~ig_tiempos[m]).sum())}
         lineas = []
         if D.uni is not None:
             comp = D.completa & m
@@ -547,7 +524,7 @@ def validacion(D, out, cif):
             u_bh = D.uni[BASE]
             ig_uni = np.logical_and.reduce([D.uni[s]["expansions"] == u_bh["expansions"] for s in OTRAS])
             ig_costo = np.logical_and.reduce([np.abs(D.uni[s]["actual_distance"] - u_bh["actual_distance"]) <= TOL_OPTIMA for s in OTRAS])
-            entre = np.logical_and.reduce([D.uni[s]["expansions"] == D.cron[s]["exp"] for s in ESTRUCTURAS])
+            entre = np.logical_and.reduce([D.uni[s]["expansions"] == D.tiempo[s]["exp"] for s in ESTRUCTURAS])
             opt_tot, pres_tot, err_max = 0, 0, 0.0
             exp_dist_scen = 0.0
             for s in ESTRUCTURAS:
@@ -561,11 +538,11 @@ def validacion(D, out, cif):
                 # el costo esperado del tsv debe ser el del .scen
                 exp_dist_scen = max(exp_dist_scen, float(np.nanmax(np.where(pres, np.abs(u["expected_distance"] - D.costo), np.nan))))
                 filas_est.append({"analisis": etiqueta_scope(sc), "estructura": NOMBRE[s],
-                                  "busquedas_cronometrada": n, "busquedas_unicas": int(pres.sum()),
+                                  "busquedas_tiempos": n, "busquedas_unicas": int(pres.sum()),
                                   "faltantes_unicas": n - int(pres.sum()),
                                   "optimas_pct": opt.sum() / max(pres.sum(), 1) * 100, "error_max": emax,
-                                  "iguales_cronometrada_vs_unicas_pct": float(
-                                      (u["expansions"][pres] == D.cron[s]["exp"][pres]).mean() * 100)})
+                                  "iguales_tiempos_vs_unicas_pct": float(
+                                      (u["expansions"][pres] == D.tiempo[s]["exp"][pres]).mean() * 100)})
             fila.update({
                 "busquedas_completas_6": n_comp, "faltantes_alguna_estructura": n - n_comp,
                 "optimas_pct": opt_tot / max(pres_tot, 1) * 100, "error_max": err_max,
@@ -598,8 +575,8 @@ def validacion(D, out, cif):
         df_scope[df_scope["analisis"] == etiqueta_scope(sc)].to_csv(carpeta(out, sc) / "validacion.csv", index=False)
 
     # --- cifras ---
-    cabeceras = ["Colección", "Mapas", "Búsquedas por estructura (cronometrada)", "Expansiones (mediana)",
-                 "Óptimas (%)", "Iguales a BinaryHeap (%) [cronometrada]", "Iguales a BinaryHeap (%) [únicas]",
+    cabeceras = ["Colección", "Mapas", "Búsquedas por estructura (tiempos)", "Expansiones (mediana)",
+                 "Óptimas (%)", "Iguales a BinaryHeap (%) [tiempos]", "Iguales a BinaryHeap (%) [únicas]",
                  "Iguales entre corridas (%)"]
     filas = []
     orden = [COLECCIONES[0], COLECCIONES[1], GENERAL]
@@ -607,35 +584,35 @@ def validacion(D, out, cif):
     for sc in orden:
         f = por_sc[sc]
         nom = "Total" if sc == GENERAL else NOMBRE_COLECCION[sc]
-        filas.append([nom, f_int(f["mapas"]), f_int(f["busquedas_cronometrada_por_estructura"]),
+        filas.append([nom, f_int(f["mapas"]), f_int(f["busquedas_tiempos_por_estructura"]),
                       fmt_number(f["expansiones_mediana"], 0) if f["expansiones_mediana"] == int(f["expansiones_mediana"]) else fmt_number(f["expansiones_mediana"], 1),
                       f_pct(f["optimas_pct"]) if "optimas_pct" in f else "n/d",
-                      f_pct(f["iguales_a_base_cronometrada_pct"]),
+                      f_pct(f["iguales_a_base_tiempos_pct"]),
                       f_pct(f["iguales_a_base_unicas_pct"]) if "iguales_a_base_unicas_pct" in f else "n/d",
                       f_pct(f["iguales_entre_corridas_pct"]) if "iguales_entre_corridas_pct" in f else "n/d"])
     cif.add("tab:res-validacion", tabla_md(cabeceras, filas))
     t = por_sc[GENERAL]
-    txt = [f"- Mapas: {f_int(t['mapas'])}. Búsquedas por estructura en la cronometrada: {f_int(t['busquedas_cronometrada_por_estructura'])} "
-           f"({f_int(por_sc['DragonAges']['busquedas_cronometrada_por_estructura'])} DragonAges, "
-           f"{f_int(por_sc['Starcraft']['busquedas_cronometrada_por_estructura'])} StarCraft)."]
-    txt.append(f"- Cronometrada: búsquedas con expansiones distintas a BinaryHeap en alguna de las otras 5: "
-               f"{f_int(t['iguales_a_base_cronometrada_distintas'])}.")
+    txt = [f"- Mapas: {f_int(t['mapas'])}. Búsquedas por estructura en la corrida de tiempos: {f_int(t['busquedas_tiempos_por_estructura'])} "
+           f"({f_int(por_sc['DragonAges']['busquedas_tiempos_por_estructura'])} DragonAges, "
+           f"{f_int(por_sc['Starcraft']['busquedas_tiempos_por_estructura'])} StarCraft)."]
+    txt.append(f"- Tiempos: búsquedas con expansiones distintas a BinaryHeap en alguna de las otras 5: "
+               f"{f_int(t['iguales_a_base_tiempos_distintas'])}.")
     if D.uni is not None:
         txt.append(f"- Error máximo contra el costo del .scen (|actual − expected|, las 6 estructuras): {fmt_number(t['error_max'], 10).rstrip('0').rstrip(',') if t['error_max'] > 0 else '0'} (unidades de costo). "
                    f"Óptimas (todas las estructuras juntas): {f_pct(t['optimas_pct'])} %.")
         txt.append(f"- Mayor diferencia entre expected_distance de los TSV y el costo del .scen: {fmt_number(t['max_dif_expected_vs_scen'], 10)}.")
         txt.append(f"- Búsquedas completas en las 6 estructuras (busquedas_unicas): {f_int(t['busquedas_completas_6'])} de "
-                   f"{f_int(t['busquedas_cronometrada_por_estructura'])}; con alguna estructura faltante: {f_int(t['faltantes_alguna_estructura'])}.")
+                   f"{f_int(t['busquedas_tiempos_por_estructura'])}; con alguna estructura faltante: {f_int(t['faltantes_alguna_estructura'])}.")
         txt.append(f"- busquedas_unicas, de esas completas: con expansiones distintas a BinaryHeap en alguna otra: "
                    f"{f_int(t['iguales_a_base_unicas_distintas'])}; con costo distinto al de BinaryHeap (tol. 1e-6): "
                    f"{f_pct(100 - t['mismo_costo_que_base_unicas_pct'])} %.")
-        txt.append(f"- Entre corridas (cronometrada vs busquedas_unicas): búsquedas con expansiones distintas en alguna de las 6: "
+        txt.append(f"- Entre corridas (tiempos vs busquedas_unicas): búsquedas con expansiones distintas en alguna de las 6: "
                    f"{f_int(t['iguales_entre_corridas_distintas'])}.")
         pe = df_est[df_est["analisis"] == "General"]
         txt.append("- Por estructura (General): búsquedas en busquedas_unicas / faltantes / óptimas %:\n\n" +
-                   tabla_md(["Estructura", "Únicas", "Faltantes", "Óptimas (%)", "Error máx", "Iguales crono vs únicas (%)"],
+                   tabla_md(["Estructura", "Únicas", "Faltantes", "Óptimas (%)", "Error máx", "Iguales tiempos vs únicas (%)"],
                             [[r.estructura, f_int(r.busquedas_unicas), f_int(r.faltantes_unicas), f_pct(r.optimas_pct),
-                              fmt_number(r.error_max, 10), f_pct(r.iguales_cronometrada_vs_unicas_pct)] for r in pe.itertuples()]))
+                              fmt_number(r.error_max, 10), f_pct(r.iguales_tiempos_vs_unicas_pct)] for r in pe.itertuples()]))
         # faltantes.tsv (estructura, coleccion, mapa, escenario) y resumen.tsv (faltantes por estructura y colección):
         # se comparan con lo que cuenta este script, que tiene que coincidir
         falt = Path(D.ruta_unicas) / "faltantes.tsv"
@@ -670,20 +647,15 @@ def tabla_tiempo(D, sc):
     m = D.mask[sc]
     filas = []
     for s in ESTRUCTURAS:
-        t = D.cron[s]["tot_corr"][m]
-        t_sin = D.cron[s]["tot"][m]
+        t = D.tiempo[s]["tot"][m]
         r = D.razon_t[s][m]
         r = r[~np.isnan(r)]
         fila = {"estructura": NOMBRE[s], "N": int(m.sum()), "media_ms": t.mean() / 1e6, "ic95_ms": ic95(t) / 1e6,
-                "mediana_ms": np.median(t) / 1e6, "media_sin_corregir_ms": t_sin.mean() / 1e6,
-                "ic95_sin_corregir_ms": ic95(t_sin) / 1e6, "mediana_sin_corregir_ms": np.median(t_sin) / 1e6,
-                "N_cociente": len(r)}
+                "mediana_ms": np.median(t) / 1e6, "N_cociente": len(r)}
         if s == BASE:
-            fila.update({"cociente_mediano": 1.0, "cociente_mediano_sin_corregir": 1.0,
-                         "pct_mas_lentas": np.nan, "pct_mas_rapidas": np.nan, "pct_iguales": np.nan})
+            fila.update({"cociente_mediano": 1.0, "pct_mas_lentas": np.nan, "pct_mas_rapidas": np.nan, "pct_iguales": np.nan})
         else:
             fila.update({"cociente_mediano": float(np.median(r)),
-                         "cociente_mediano_sin_corregir": mediana(D.razon_t_sin[s][m]),
                          "pct_mas_lentas": (r > 1).mean() * 100, "pct_mas_rapidas": (r < 1).mean() * 100,
                          "pct_iguales": (r == 1).mean() * 100})
         filas.append(fila)
@@ -697,7 +669,7 @@ def tiempo_por_nivel(D, sc):
         m = D.nivel[sc] == k
         for s in ESTRUCTURAS:
             filas.append({"nivel": nombre, "estructura": NOMBRE[s], "busquedas": int(m.sum()),
-                          "tiempo_ms_mediana": float(np.median(D.cron[s]["tot_corr"][m])) / 1e6,
+                          "tiempo_ms_mediana": float(np.median(D.tiempo[s]["tot"][m])) / 1e6,
                           "cociente_mediano": 1.0 if s == BASE else mediana(D.razon_t[s][m]),
                           "busquedas_con_cociente": int((~np.isnan(D.razon_t[s][m])).sum())})
     return pd.DataFrame(filas)
@@ -741,11 +713,8 @@ def tiempo_total(D, out, cif):
               "---" if r.estructura == NOMBRE[BASE] else f_pct(r.pct_mas_lentas)] for r in t.itertuples()]
     n_r = int(t["N_cociente"].iloc[0])
     txt = [tabla_md(["Estructura", "Media (ms)", "IC 95 % (ms)", "Mediana (ms)", "Cociente mediano", "Búsquedas más lentas que BinaryHeap (%)"], filas),
-           f"N = {f_int(t['N'].iloc[0])} búsquedas por estructura. Búsquedas con BinaryHeap >= 50 µs (corregido), que entran al cociente: "
-           f"{f_int(n_r)} ({f_pct(n_r / t['N'].iloc[0] * 100)} %).",
-           "Sin corregir (para referencia):\n\n" + tabla_md(["Estructura", "Media (ms)", "IC 95 % (ms)", "Mediana (ms)", "Cociente mediano"],
-                [[r.estructura, f_ms(r.media_sin_corregir_ms), f_ms(r.ic95_sin_corregir_ms), f_ms(r.mediana_sin_corregir_ms),
-                  f_ratio(r.cociente_mediano_sin_corregir)] for r in t.itertuples()])]
+           f"N = {f_int(t['N'].iloc[0])} búsquedas por estructura. Búsquedas con BinaryHeap >= 50 µs, que entran al cociente: "
+           f"{f_int(n_r)} ({f_pct(n_r / t['N'].iloc[0] * 100)} %)."]
     cif.add("tab:res-tiempo-total", "\n\n".join(txt))
     o = t[t["estructura"] != NOMBRE[BASE]]
     mejor = o.loc[o["cociente_mediano"].idxmin()]
@@ -803,7 +772,7 @@ def tiempo_total(D, out, cif):
             f"Cortes del bucket (General): {f_cut(cuts[0])} y {f_cut(cuts[1])}.\n\n" +
             tabla_md(["", *NIVELES], filas) +
             "\n\nBúsquedas con cociente por nivel: " + ", ".join(f"{n}: {f_int(v)}" for n, v in zip(NIVELES, pn[pn.estructura == NOMBRE[OTRAS[0]]].busquedas_con_cociente)) +
-            "\n\nMediana del tiempo total corregido (ms) por nivel:\n" +
+            "\n\nMediana del tiempo total (ms) por nivel:\n" +
             tabla_md(["Estructura", *NIVELES], [[NOMBRE[s]] + [f_ms(v) for v in pn[pn.estructura == NOMBRE[s]].tiempo_ms_mediana] for s in ESTRUCTURAS]))
     cif.add("sec:res-tiempo-dificultad",
             "Cociente mediano de fácil a difícil por estructura: " +
@@ -916,7 +885,7 @@ def valores_por_nivel(D, sc, tipo):
         m = D.nivel[sc] == k
         for s in ESTRUCTURAS:
             if tipo == "tiempo_ms":
-                vals.loc[nombre, s] = np.median(D.cron[s]["tot_corr"][m]) / 1e6
+                vals.loc[nombre, s] = np.median(D.tiempo[s]["tot"][m]) / 1e6
                 rats.loc[nombre, s] = mediana(D.razon_t[s][m])
             else:
                 mm = m & D.completa
@@ -1020,166 +989,6 @@ def plot_por_open(D, tabla, out_png, titulo=None, ylim=None):
     apply_ratio_format(ax)
     titular(fig, titulo)
     guardar(fig, out_png)
-
-
-# ----------------------------------------------------------------------------------------------
-# 4.3 Tiempo de la open
-# ----------------------------------------------------------------------------------------------
-def tabla_open(D, sc, mask=None):
-    """Por estructura, en las búsquedas de `mask` (por defecto todo el análisis sc)."""
-    m = D.mask[sc] if mask is None else mask
-    base_o = D.cron[BASE]["t_open"][m]
-    filas = []
-    for s in ESTRUCTURAS:
-        c = D.cron[s]
-        o, t = c["t_open"][m], c["tot_corr"][m]
-        p, p_ic = fraccion_delta(o, t)
-        fila = {"estructura": NOMBRE[s], "N": int(m.sum()),
-                "open_media_ms": o.mean() / 1e6, "open_ic95_ms": ic95(o) / 1e6,
-                "total_media_ms": t.mean() / 1e6, "resto_media_ms": (t.mean() - o.mean()) / 1e6,
-                "fraccion_pct": p * 100, "fraccion_ic95_pct": p_ic * 100,
-                "ns_por_operacion": o.sum() / c["n_int"][m].sum(),
-                "intervalos": int(c["n_int"][m].sum()), "open_negativos": int((o < 0).sum())}
-        if s != BASE:
-            d = o - base_o
-            fila.update({"dif_vs_base_media_ms": d.mean() / 1e6, "dif_vs_base_ic95_ms": ic95(d) / 1e6})
-        else:
-            fila.update({"dif_vs_base_media_ms": np.nan, "dif_vs_base_ic95_ms": np.nan})
-        filas.append(fila)
-    return pd.DataFrame(filas)
-
-
-def plot_open_barras(ax, t, etiqueta):
-    # una barra por estructura: la open desde el cero (así se comparan sus largos) y el resto de A* después
-    y = np.arange(len(t))[::-1]
-    for yi, (s, row) in zip(y, zip(ESTRUCTURAS, t.itertuples())):
-        bars = ax.barh(yi, row.open_media_ms, height=0.62, color=ESTILO[s][1], edgecolor=INK["surface"], linewidth=1, zorder=2)
-        add_hatches(bars, [s])
-        ax.barh(yi, row.resto_media_ms, left=row.open_media_ms, height=0.62, color=GRIS_RESTO, edgecolor=INK["surface"], linewidth=1, zorder=2)
-        # IC 95 % del promedio de la open, al final de su parte
-        ax.errorbar(row.open_media_ms, yi, xerr=row.open_ic95_ms, fmt="none", ecolor=INK["primary"],
-                    elinewidth=1.2, capsize=4, capthick=1.2, zorder=3)
-        ax.annotate(etiqueta(row), xy=(row.total_media_ms, yi), xytext=(6, 0), textcoords="offset points",
-                    va="center", fontsize=9, color=INK["secondary"], linespacing=1.3)
-    ax.set_yticks(y, [NOMBRE[s] for s in ESTRUCTURAS])
-    ax.grid(axis="x")
-    ax.grid(axis="y", visible=False)
-
-
-def leyenda_resto(ax):
-    ax.legend(handles=[Patch(facecolor=GRIS_RESTO, label="Resto de A*: generar sucesores, tabla de nodos y camino")],
-              loc="upper center", bbox_to_anchor=(0.5, 0), ncol=1, fontsize=9, labelcolor=INK["secondary"],
-              bbox_transform=offset_copy(ax.transAxes, fig=ax.figure, y=-0.5, units="inches"))
-
-
-def tiempo_open(D, out, cif):
-    print("\n=== 4.3 Tiempo de la open ===")
-    tablas = {}
-    for sc in SCOPES:
-        t = tabla_open(D, sc)
-        tablas[sc] = t
-        t.to_csv(carpeta(out, sc) / "tiempo_open.csv", index=False)
-        por_nivel = []
-        for k, nombre in enumerate(NIVELES):
-            tn = tabla_open(D, sc, D.nivel[sc] == k)
-            tn.insert(0, "nivel", nombre)
-            por_nivel.append(tn)
-        pd.concat(por_nivel).to_csv(carpeta(out, sc) / "tiempo_open_por_dificultad.csv", index=False)
-        tablas[(sc, "niveles")] = pd.concat(por_nivel)
-
-    t = tablas[GENERAL]
-    # --- tab:res-open ---
-    # fracción e IC con 2 decimales en toda la columna; si algún IC queda en 0,00 la columna del IC pasa a 3
-    dec_ic = 3 if (t.fraccion_ic95_pct.round(2) == 0).any() else 2
-    filas = [[r.estructura, f_ms(r.open_media_ms), f_ms(r.open_ic95_ms), fmt_number(r.fraccion_pct, 2), fmt_number(r.fraccion_ic95_pct, dec_ic), f_ns(r.ns_por_operacion),
-              "---" if r.estructura == NOMBRE[BASE] else f_ms(r.dif_vs_base_media_ms),
-              "---" if r.estructura == NOMBRE[BASE] else f_ms(r.dif_vs_base_ic95_ms)] for r in t.itertuples()]
-    cif.add("tab:res-open",
-            tabla_md(["Estructura", "Open media (ms)", "IC 95 % (ms)", "Fracción media (%)", "IC 95 % (%)", "ns por operación",
-                      "Dif. con BinaryHeap media (ms)", "IC 95 % (ms)"], filas) +
-            f"\n\nN = {f_int(t.N.iloc[0])} búsquedas por estructura; {f_int(t.intervalos.iloc[0])} intervalos en BinaryHeap. "
-            f"Búsquedas con t_open negativo tras corregir (BinaryHeap … QuickHeapScalar): {', '.join(f_int(v) for v in t.open_negativos)}.")
-    bh = t.iloc[0]
-    o = t.iloc[1:]
-    sig = o[(o.dif_vs_base_media_ms + o.dif_vs_base_ic95_ms < 0)]    # IC entero bajo 0: open más rápida
-    sig_mas = o[(o.dif_vs_base_media_ms - o.dif_vs_base_ic95_ms > 0)]
-    cif.add("sec:res-open-total",
-            f"- Fracción de la open en BinaryHeap: {f_pct(bh.fraccion_pct)} % ± {f_pct(bh.fraccion_ic95_pct)}. Otras: " +
-            "; ".join(f"{r.estructura} {f_pct(r.fraccion_pct)} % ± {f_pct(r.fraccion_ic95_pct)}" for r in o.itertuples()) + ".\n"
-            f"- Open más rápida que BinaryHeap con IC que no contiene el cero: {', '.join(sig.estructura) if len(sig) else 'ninguna'}. "
-            f"Open más lenta con IC sin cero: {', '.join(sig_mas.estructura) if len(sig_mas) else 'ninguna'}. "
-            f"IC que contiene el cero: {', '.join(o[~o.estructura.isin(list(sig.estructura) + list(sig_mas.estructura))].estructura) or 'ninguna'}.")
-    # margen: cuánto del tiempo total podía ahorrarse (p) y cuánto ahorró la mejor estructura (por tiempo total medio)
-    mejor = t.loc[t.total_media_ms.idxmin()]
-    ahorro = (bh.total_media_ms - mejor.total_media_ms) / bh.total_media_ms * 100
-    p = bh.fraccion_pct
-    mejor_open = o.loc[o.open_media_ms.idxmin()]
-    ahorro_o = (bh.total_media_ms - mejor_open.total_media_ms) / bh.total_media_ms * 100
-    cif.add("sec:res-open-total",
-            f"- p (fracción de la open en BinaryHeap) = {f_pct(p)} %. Mejor estructura por tiempo total medio: {mejor.estructura} "
-            f"({f_ms(mejor.total_media_ms)} ms contra {f_ms(bh.total_media_ms)} ms de BinaryHeap): redujo el tiempo total en {f_pct(ahorro)} %, "
-            f"o sea {f_pct(ahorro / p * 100)} % del margen p.\n"
-            f"- Estructura con menor tiempo medio de open: {mejor_open.estructura}; su reducción del tiempo total medio contra BinaryHeap: {f_pct(ahorro_o)} % "
-            f"({f_pct(ahorro_o / p * 100)} % del margen).")
-
-    # --- tab:res-open-coleccion ---
-    da, sw = tablas["DragonAges"], tablas["Starcraft"]
-    filas = [[a.estructura, f_pct(a.fraccion_pct), f_ns(a.ns_por_operacion), f_pct(b.fraccion_pct), f_ns(b.ns_por_operacion)]
-             for a, b in zip(da.itertuples(), sw.itertuples())]
-    cif.add("tab:res-open-coleccion",
-            tabla_md(["Estructura", "DragonAges fracción (%)", "DragonAges ns por operación", "StarCraft fracción (%)", "StarCraft ns por operación"], filas))
-    # fracción según la dificultad (General)
-    pn = tablas[(GENERAL, "niveles")]
-    cif.add("sec:res-open-operacion",
-            "Fracción de la open (%) por nivel de dificultad, General:\n\n" +
-            tabla_md(["Estructura", *NIVELES], [[NOMBRE[s]] + [f_pct(v) for v in pn[pn.estructura == NOMBRE[s]].fraccion_pct] for s in ESTRUCTURAS]) +
-            "\n\nns por operación por nivel:\n\n" +
-            tabla_md(["Estructura", *NIVELES], [[NOMBRE[s]] + [f_ns(v) for v in pn[pn.estructura == NOMBRE[s]].ns_por_operacion] for s in ESTRUCTURAS]) +
-            "\n\nFracción por nivel y estructura en cada colección (DragonAges | StarCraft), solo BinaryHeap y la mejor open:\n\n" +
-            tabla_md(["Estructura", *[f"DA {n}" for n in NIVELES], *[f"SC {n}" for n in NIVELES]],
-                     [[NOMBRE[s]] + [f_pct(v) for v in tablas[("DragonAges", "niveles")].query("estructura == @NOMBRE[@s]").fraccion_pct] +
-                      [f_pct(v) for v in tablas[("Starcraft", "niveles")].query("estructura == @NOMBRE[@s]").fraccion_pct] for s in ESTRUCTURAS]))
-
-    # --- QuickHeap − QuickHeapScalar ---
-    filas = []
-    for sc in SCOPES:
-        m = D.mask[sc]
-        d = D.cron["quick-heap"]["t_open"][m] - D.cron["quick-heap-scalar"]["t_open"][m]
-        o_s = D.cron["quick-heap-scalar"]["t_open"][m].mean()
-        filas.append([etiqueta_scope(sc), f_ms(d.mean() / 1e6), f_ms(ic95(d) / 1e6), f_pct(d.mean() / o_s * 100), f_pct(ic95(d) / o_s * 100),
-                      f_ms(o_s / 1e6)])
-        pd.DataFrame([{"dif_ms": d.mean() / 1e6, "ic95_ms": ic95(d) / 1e6, "dif_pct_open_scalar": d.mean() / o_s * 100,
-                       "ic95_pct": ic95(d) / o_s * 100, "open_scalar_media_ms": o_s / 1e6}]).to_csv(carpeta(out, sc) / "quickheap_vs_scalar.csv", index=False)
-    cif.add("par:vectoriales",
-            "QuickHeap − QuickHeapScalar en t_open (pareada; negativo = QuickHeap más rápido). % = diferencia sobre la open media de QuickHeapScalar; IC como semiancho.\n\n" +
-            tabla_md(["Análisis", "Diferencia media (ms)", "IC 95 % (ms)", "Diferencia (% de la open de QuickHeapScalar)", "IC 95 % (%)", "Open media de QuickHeapScalar (ms)"], filas))
-
-    # --- figuras (General) ---
-    g = carpeta(out, GENERAL)
-    n = int(t.N.iloc[0])
-    fig, ax = plt.subplots(figsize=(6.3, 3.0))
-    plot_open_barras(ax, t, lambda r: f"open {fmt_number(r.fraccion_pct, 1)} % ± {fmt_number(r.fraccion_ic95_pct, 3)} · {fmt_value(r.total_media_ms)} ms")
-    ax.set_xlim(0, t.total_media_ms.max() * 1.8)
-    ax.set_xlabel("Milisegundos por búsqueda (promedio)")
-    leyenda_resto(ax)
-    fig.subplots_adjust(left=0.2, right=0.985, top=0.97, bottom=0.95 / 3.0)
-    apply_tick_format(ax, "x")
-    guardar(fig, g / "tiempo_open.png")
-
-    info = D.info_niveles(GENERAL)
-    # tres paneles apilados (uno por nivel, cada uno con su escala): en 6,3 in no caben lado a lado con texto de 8 pt
-    fig, axes = plt.subplots(3, 1, figsize=(6.3, 6.0))
-    for col, (ax, row) in enumerate(zip(axes, info.itertuples())):
-        tn = pn[pn.nivel == row.nivel].reset_index(drop=True)
-        plot_open_barras(ax, tn, lambda r: f"open {fmt_number(r.fraccion_pct, 1)} % ± {fmt_number(r.fraccion_ic95_pct, 3)} · {fmt_value(r.total_media_ms)} ms")
-        ax.set_xlim(0, tn.total_media_ms.max() * 1.8)
-        ax.set_xlabel("Milisegundos por búsqueda (promedio)")
-        ax.set_title(row.nivel)
-    leyenda_resto(axes[-1])
-    fig.subplots_adjust(left=0.2, right=0.985, top=1 - 0.25 / 6.0, bottom=0.8 / 6.0, hspace=0.59)
-    for ax in axes:
-        apply_tick_format(ax, "x")
-    guardar(fig, g / "tiempo_open_por_dificultad.png")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1292,128 +1101,7 @@ def memoria(D, out, cif):
 
 
 # ----------------------------------------------------------------------------------------------
-# 4.5 Efecto del cronómetro
-# ----------------------------------------------------------------------------------------------
-def cronometro(D, out, cif):
-    print("\n=== 4.5 Efecto del cronómetro ===")
-    limpia = {}
-    parcial = {}
-    for s in ESTRUCTURAS:
-        df, dup, malas = D.leer_arbol(LIMPIA, s, COLS_LIMPIA)
-        limpia[s] = df
-        parcial[s] = (dup, malas)
-    pres = np.logical_and.reduce([limpia[s]["presente"].to_numpy() for s in ESTRUCTURAS])
-    # las expansiones tienen que ser las de la cronometrada (misma búsqueda)
-    for s in ESTRUCTURAS:
-        dist = (limpia[s]["expansions"].to_numpy()[pres] != D.cron[s]["exp"][pres]).sum()
-        if dist:
-            sys.exit(f"limpia/{s}: {dist} búsquedas con expansiones distintas a la cronometrada")
-    n = int(pres.sum())
-    mapas = np.unique(D.mapa[pres])
-    # mapas completos = todas las búsquedas del .scen presentes en las 6; el resto es parcial
-    por_mapa = []
-    for k in mapas:
-        mk = D.mapa == k
-        por_mapa.append((D.claves[k][1].removesuffix(".map.scen.tsv"), int((pres & mk).sum()), int(mk.sum())))
-    parciales = [x for x in por_mapa if x[1] < x[2]]
-    completos_mask = pres.copy()
-    for nombre, hecho, total in parciales:
-        k = [i for i, c in enumerate(D.claves) if c[1].removesuffix(".map.scen.tsv") == nombre][0]
-        completos_mask &= D.mapa != k
-
-    def calcular(m):
-        L = {s: limpia[s]["execution_time"].to_numpy()[m] for s in ESTRUCTURAS}
-        C = {s: D.cron[s]["tot"][m] for s in ESTRUCTURAS}
-        K = {s: D.cron[s]["tot_corr"][m] for s in ESTRUCTURAS}
-        filas = []
-        for s in ESTRUCTURAS:
-            ints = D.cron[s]["n_int"][m].sum()
-            filas.append({"estructura": NOMBRE[s], "N": int(m.sum()), "limpia_media_ms": L[s].mean() / 1e6,
-                          "cronometrada_media_ms": C[s].mean() / 1e6, "corregida_media_ms": K[s].mean() / 1e6,
-                          "inflado_pct": (C[s].sum() / L[s].sum() - 1) * 100,
-                          "extra_por_intervalo_ns": (C[s].sum() - L[s].sum()) / ints,
-                          "corregido_vs_limpia_pct": (K[s].sum() / L[s].sum() - 1) * 100,
-                          "clock_overhead_medio_ns": D.cron[s]["clk"][m].mean()})
-        t = pd.DataFrame(filas)
-        # cociente mediano contra BinaryHeap en las 3 versiones, sobre las mismas búsquedas: las que cumplen el
-        # filtro de 50 µs de la definición principal (BinaryHeap corregido), así el conjunto no cambia entre columnas
-        f = m & D.filtro_tiempo
-        Lf = {s: limpia[s]["execution_time"].to_numpy()[f] for s in ESTRUCTURAS}
-        t["N_cociente"] = int(f.sum())
-        t["cociente_limpia"] = [1.0 if s == BASE else float(np.median(Lf[s] / Lf[BASE])) for s in ESTRUCTURAS]
-        t["cociente_cronometrada"] = [1.0 if s == BASE else float(np.median(D.cron[s]["tot"][f] / D.cron[BASE]["tot"][f])) for s in ESTRUCTURAS]
-        t["cociente_corregida"] = [1.0 if s == BASE else float(np.median(D.cron[s]["tot_corr"][f] / D.cron[BASE]["tot_corr"][f])) for s in ESTRUCTURAS]
-        return t
-
-    t = calcular(pres)
-    t9 = calcular(completos_mask)
-    g = carpeta(out, "DragonAges")  # la pasada limpia solo tiene DragonAges
-    t.to_csv(g / "cronometro.csv", index=False)
-    t9.to_csv(g / "cronometro_solo_mapas_completos.csv", index=False)
-    # por mapa (inflado y corregido), para ver el rango que cita la metodología
-    filas = []
-    for nombre, hecho, total in por_mapa:
-        k = [i for i, c in enumerate(D.claves) if c[1].removesuffix(".map.scen.tsv") == nombre][0]
-        m = pres & (D.mapa == k)
-        for s in ESTRUCTURAS:
-            Ls, Cs, Ks = limpia[s]["execution_time"].to_numpy()[m].sum(), D.cron[s]["tot"][m].sum(), D.cron[s]["tot_corr"][m].sum()
-            filas.append({"mapa": nombre, "busquedas": int(m.sum()), "estructura": NOMBRE[s], "inflado_pct": (Cs / Ls - 1) * 100,
-                          "extra_por_intervalo_ns": (Cs - Ls) / D.cron[s]["n_int"][m].sum(), "corregido_vs_limpia_pct": (Ks / Ls - 1) * 100})
-    pm = pd.DataFrame(filas)
-    pm.to_csv(g / "cronometro_por_mapa.csv", index=False)
-
-    def tabla_cifras(t):
-        return tabla_md(["Estructura", "Sin cronómetro (ms)", "Con cronómetro (ms)", "Inflado (%)", "Extra por intervalo (ns)", "Corregido contra limpio (%)"],
-                        [[r.estructura, f_ms(r.limpia_media_ms), f_ms(r.cronometrada_media_ms), f_pct(r.inflado_pct), f_ns(r.extra_por_intervalo_ns),
-                          f_pct(r.corregido_vs_limpia_pct)] for r in t.itertuples()])
-
-    def ranking(t, col):
-        return " < ".join(t.sort_values(col).estructura)
-
-    lineas_parciales = (", ".join(f"{nm}: {f_int(h)} de {f_int(tt)} búsquedas" for nm, h, tt in parciales) if parciales else "ninguno")
-    mapas_completos = len(por_mapa) - len(parciales)
-    resumen = (f"Mapas con búsquedas en las 6 estructuras de la limpia: {len(por_mapa)} ({mapas_completos} completos, "
-               f"parciales: {lineas_parciales}). Búsquedas por estructura (intersección de las 6, cruzadas con la cronometrada): {f_int(n)}; "
-               f"solo mapas completos: {f_int(int(completos_mask.sum()))}.")
-    cif.add("sec:resultados", f"- La pasada limpia cubre {len(por_mapa)} mapas de DragonAges ({mapas_completos} completos y {len(parciales)} parcial). " + resumen)
-    cif.add("tab:res-cronometro",
-            "Todas las búsquedas presentes en las 6 (incluye el mapa parcial):\n\n" + tabla_cifras(t) +
-            f"\n\n{resumen}\n\nSolo mapas completos ({f_int(int(completos_mask.sum()))} búsquedas):\n\n" + tabla_cifras(t9))
-    cif.add("tab:res-cronometro",
-            "Orden de las estructuras (menor a mayor tiempo medio) en cada pasada, todas las búsquedas presentes:\n"
-            f"- Limpia: {ranking(t, 'limpia_media_ms')}\n- Cronometrada sin corregir: {ranking(t, 'cronometrada_media_ms')}\n- Corregida: {ranking(t, 'corregida_media_ms')}\n"
-            f"- ¿Mismo orden limpia vs cronometrada? {'sí' if ranking(t, 'limpia_media_ms') == ranking(t, 'cronometrada_media_ms') else 'NO'}; "
-            f"limpia vs corregida: {'sí' if ranking(t, 'limpia_media_ms') == ranking(t, 'corregida_media_ms') else 'NO'}.")
-    cif.add("tab:res-cronometro",
-            f"Mediana del cociente contra BinaryHeap (misma búsqueda; {f_int(int(t.N_cociente.iloc[0]))} búsquedas con BinaryHeap >= 50 µs corregido):\n\n" +
-            tabla_md(["Estructura", "Limpia", "Cronometrada sin corregir", "Corregida"],
-                     [[r.estructura, f_ratio(r.cociente_limpia), f_ratio(r.cociente_cronometrada), f_ratio(r.cociente_corregida)] for r in t.itertuples()]))
-    o = t.iloc[1:]
-    achica = (np.abs(o.cociente_cronometrada - 1) < np.abs(o.cociente_limpia - 1)).all()
-    cif.add("tab:res-cronometro",
-            f"- ¿Los cocientes sin corregir quedan más cerca de 1 que los de la limpia en las 5 estructuras? {'sí' if achica else 'no (ver tabla)'}.\n"
-            f"- Inflado: de {f_pct(t.inflado_pct.min())} % a {f_pct(t.inflado_pct.max())} % (sin corregir); extra por intervalo de {f_ns(t.extra_por_intervalo_ns.min())} a {f_ns(t.extra_por_intervalo_ns.max())} ns; "
-            f"corregido contra limpio de {f_pct(t.corregido_vs_limpia_pct.min())} % a {f_pct(t.corregido_vs_limpia_pct.max())} %.\n"
-            f"- Rango por mapa y estructura (todos los mapas): inflado {f_pct(pm.inflado_pct.min())} % a {f_pct(pm.inflado_pct.max())} %; corregido {f_pct(pm.corregido_vs_limpia_pct.min())} % a {f_pct(pm.corregido_vs_limpia_pct.max())} %; "
-            f"extra por intervalo {f_ns(pm.extra_por_intervalo_ns.min())} a {f_ns(pm.extra_por_intervalo_ns.max())} ns.\n"
-            f"- Dos veces el clock_overhead_ns medio de estas búsquedas (referencia para el extra por intervalo): {f_ns(2 * t.clock_overhead_medio_ns.mean())} ns.")
-    cif.add("sec:res-cronometro",
-            "- Ojo: la limpia se midió con la open envuelta en Medido (cuenta bytes en cada operación) y la cronometrada con Cronometrado sin Medido; "
-            "ese costo extra de la limpia puede explicar parte de que el tiempo corregido quede bajo el limpio.")
-    cif.add("sec:res-cronometro",
-            f"- Mapas de la pasada limpia: {len(por_mapa)}; búsquedas por estructura: {f_int(n)}. Último mapa parcial: {'sí, ' + lineas_parciales if parciales else 'no'}.\n"
-            f"- Inflado (todas las búsquedas): {'; '.join(f'{r.estructura} {f_pct(r.inflado_pct)} %' for r in t.itertuples())}.\n"
-            f"- Extra por intervalo: {'; '.join(f'{r.estructura} {f_ns(r.extra_por_intervalo_ns)} ns' for r in t.itertuples())}.")
-    # metodología: inflado en los mapas de la limpia, sin corregir y corregido (solo mapas completos y todos)
-    cif.add("sec:mediciones",
-            f"- Inflado del tiempo total en los mapas de la pasada limpia (\\falta «inflado... sin corregir y corregido»): todos los mapas con datos ({len(por_mapa)}; {f_int(n)} búsquedas): "
-            f"sin corregir de {f_pct(t.inflado_pct.min())} % a {f_pct(t.inflado_pct.max())} % según la estructura; corregido de {f_pct(t.corregido_vs_limpia_pct.min())} % a {f_pct(t.corregido_vs_limpia_pct.max())} %. "
-            f"Solo los {mapas_completos} mapas completos ({f_int(int(completos_mask.sum()))} búsquedas): sin corregir de {f_pct(t9.inflado_pct.min())} % a {f_pct(t9.inflado_pct.max())} %; "
-            f"corregido de {f_pct(t9.corregido_vs_limpia_pct.min())} % a {f_pct(t9.corregido_vs_limpia_pct.max())} %.")
-
-
-# ----------------------------------------------------------------------------------------------
-# Cifras de metodología que salen de los datos cronometrados
+# Cifras de metodología que salen de los datos
 # ----------------------------------------------------------------------------------------------
 def metodologia(D, cif):
     # cortes de dificultad de cada análisis (\falta de «Mapas y escenarios»)
@@ -1423,13 +1111,6 @@ def metodologia(D, cif):
         partes.append(f"**{etiqueta_scope(sc)}**: cortes de bucket {f_cut(c[0])} y {f_cut(c[1])} "
                       f"(terciles de {f_int(D.mask[sc].sum())} escenarios; fácil: bucket < {f_cut(c[0])}, medio: {f_cut(c[0])} <= bucket < {f_cut(c[1])}, difícil: >= {f_cut(c[1])}).\n\n" + tabla_niveles_md(D, sc))
     cif.add("sec:datos", "\n\n".join(partes))
-    # rango de clock_overhead_ns en la pasada cronometrada
-    clk = np.concatenate([D.cron[s]["clk"] for s in ESTRUCTURAS])
-    meds = ", ".join(f"{NOMBRE[s]} {f_ns(np.median(D.cron[s]['clk']))}" for s in ESTRUCTURAS)
-    cif.add("sec:mediciones",
-            f"- Rango de clock_overhead_ns en la pasada cronometrada: mínimo {f_ns(clk.min())} ns, máximo {f_ns(clk.max())} ns; "
-            f"percentiles 1 y 99: {f_ns(np.quantile(clk, 0.01))} y {f_ns(np.quantile(clk, 0.99))} ns; mediana {f_ns(np.median(clk))} ns "
-            f"(por estructura: {meds}).")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1459,31 +1140,6 @@ def graficos_colecciones(D, out, secciones):
             plot_dificultad(D, c, "tiempo_ms", g / "tiempo_por_dificultad.png", f"{n}: tiempo total por búsqueda según la dificultad", rats_t)
             tabs[c].to_csv(g / "tiempo_por_open.csv", index=False)
             plot_por_open(D, tabs[c], g / "tiempo_por_open.png", f"{n}: tiempo total relativo a BinaryHeap según el tamaño máximo de la open", ylim_open)
-        if "4.3" in secciones:
-            t = tabla_open(D, c)
-            etq = lambda r: f"open {fmt_number(r.fraccion_pct, 1)} % ± {fmt_number(r.fraccion_ic95_pct, 3)} · {fmt_value(r.total_media_ms)} ms"
-            fig, ax = plt.subplots(figsize=(6.3, 3.0))
-            plot_open_barras(ax, t, etq)
-            ax.set_xlim(0, t.total_media_ms.max() * 1.8)
-            ax.set_xlabel("Milisegundos por búsqueda (promedio)")
-            leyenda_resto(ax)
-            fig.subplots_adjust(left=0.2, right=0.985, top=0.97, bottom=0.95 / 3.0)
-            apply_tick_format(ax, "x")
-            titular(fig, f"{n}: tiempo de A* por búsqueda separado en la open y el resto")
-            guardar(fig, g / "tiempo_open.png")
-            fig, axes = plt.subplots(3, 1, figsize=(6.3, 6.0))
-            for k, (ax, nivel) in enumerate(zip(axes, NIVELES)):
-                tn = tabla_open(D, c, D.nivel[c] == k)
-                plot_open_barras(ax, tn, etq)
-                ax.set_xlim(0, tn.total_media_ms.max() * 1.8)
-                ax.set_xlabel("Milisegundos por búsqueda (promedio)")
-                ax.set_title(nivel)
-            leyenda_resto(axes[-1])
-            fig.subplots_adjust(left=0.2, right=0.985, top=1 - 0.25 / 6.0, bottom=0.8 / 6.0, hspace=0.59)
-            for ax in axes:
-                apply_tick_format(ax, "x")
-            titular(fig, f"{n}: tiempo de la open y del resto de A* según la dificultad")
-            guardar(fig, g / "tiempo_open_por_dificultad.png")
         if "4.4" in secciones:
             plot_dificultad(D, c, "peak_kb", g / "memoria_por_dificultad.png",
                             f"{n}: memoria de la open según la dificultad", rats_m)
@@ -1494,10 +1150,11 @@ def graficos_colecciones(D, out, secciones):
 # ----------------------------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tiempos", default=str(TIEMPOS), help="carpeta con el execution_time de cada estructura")
     ap.add_argument("--unicas", default=str(UNICAS), help="carpeta de busquedas_unicas")
     ap.add_argument("--salida", default=str(SALIDA), help="carpeta de salida (nueva)")
     ap.add_argument("--sin-unicas", action="store_true", help="solo lo que no usa busquedas_unicas")
-    ap.add_argument("--secciones", default="4.1,4.2,4.3,4.4,4.5")
+    ap.add_argument("--secciones", default="4.1,4.2,4.4")
     args = ap.parse_args()
 
     out = Path(args.salida)
@@ -1513,7 +1170,9 @@ def main():
     if args.sin_unicas:
         secciones -= {"4.4"}
 
-    D = Datos(unicas, usar_unicas=not args.sin_unicas)
+    if not Path(args.tiempos).is_dir():
+        sys.exit(f"no existe {args.tiempos}")
+    D = Datos(args.tiempos, unicas, usar_unicas=not args.sin_unicas)
     out.mkdir(parents=True)
     cif = Cifras()
     metodologia(D, cif)
@@ -1523,12 +1182,8 @@ def main():
         if D.uni is not None:
             plot_global(D, carpeta(out, GENERAL) / "todos_los_mapas.png")
         tiempo_total(D, out, cif)
-    if "4.3" in secciones:
-        tiempo_open(D, out, cif)
     if "4.4" in secciones:
         memoria(D, out, cif)
-    if "4.5" in secciones:
-        cronometro(D, out, cif)
     graficos_colecciones(D, out, secciones)
     cif.escribir(out / "cifras.md")
 

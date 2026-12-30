@@ -1,6 +1,5 @@
 //Corridas del closed: A* con BinaryHeapOpen y la heurística octil, cambiando solo la estructura del
-//closed. Cada búsqueda se corre dos veces: una limpia para el tiempo total y otra con el closed
-//envuelto en Timed (ver medicion/tiempo_closed.rs) para el tiempo de sus get e insert.
+//closed. Cada búsqueda se corre una vez, limpia, para el tiempo total.
 //Los resultados van a test_result/<estructura>/<grupo>/<mapa>.scen.tsv (ver archivos::escritura::create_stat_file)
 use std::collections::HashSet;
 use std::io::Write;
@@ -12,7 +11,6 @@ use crate::archivos::escritura;
 use crate::archivos::lectura::{decode_scen, read_folders, read_lines, read_map};
 use crate::closed::ClosedSet;
 use crate::heuristicas::octile_distance;
-use crate::medicion::tiempo_closed::{self as timed, Timed};
 use crate::open::BinaryHeapOpen;
 
 pub const GRUPOS: [(&str, &str, &str); 3] = [
@@ -62,9 +60,6 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
     }
     let hechos = leer_completos(&completos);
 
-    let sobrecosto = timed::calibrar();
-    println!("[{} · {}] sobrecosto del cronómetro: {:.1} ns por medición", label, salida, sobrecosto);
-
     let maps = read_folders(maps_dir);
     let mut escenarios: Vec<String> = read_folders(scen_dir).into_iter().collect();
     escenarios.sort();
@@ -108,7 +103,7 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
             }
             let stats = decode_scen(line);
 
-            // corrida limpia: mide execution_time
+            // mide execution_time
             let star_time = Instant::now();
             let astar_data = match a_star::<BinaryHeapOpen, C, _>(stats.start, stats.goal, map, octile_distance) {
                 Some(d) => d,
@@ -119,11 +114,6 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
             };
             let finish = star_time.elapsed().as_micros();
 
-            // segunda corrida: cronómetro en cada get e insert del Closed
-            timed::reset_stats();
-            let _ = a_star::<BinaryHeapOpen, Timed<C>, _>(stats.start, stats.goal, map, octile_distance);
-            let closed = timed::take_stats();
-
             escritura::create_stat_file(
                 &destino,
                 scen_files.clone(),
@@ -132,7 +122,6 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
                 stats.distance,
                 &astar_data,
                 finish,
-                closed,
             );
         }
         marcar_completo(&completos, scen_files);
@@ -140,7 +129,6 @@ pub fn test_astar_correctnes<C: ClosedSet>(map: &mut CustomMap, label: &str, gru
 }
 
 pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str, scen_name: &str) {
-    timed::calibrar();
     let (scen_dir, maps_dir) = carpetas_grupo(grupo);
     let map_name = scen_name.strip_suffix(".scen").expect("el nombre debe terminar en .scen");
     let map_dir = format!("{}/{}", maps_dir, map_name);
@@ -166,10 +154,6 @@ pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str,
         };
         let finish = star_time.elapsed().as_micros();
 
-        timed::reset_stats();
-        let _ = a_star::<BinaryHeapOpen, Timed<C>, _>(stats.start, stats.goal, map, octile_distance);
-        let closed = timed::take_stats();
-
         escritura::create_stat_file(
             &destino,
             scen_name.to_string(),
@@ -178,7 +162,6 @@ pub fn test_one_map<C: ClosedSet>(map: &mut CustomMap, label: &str, grupo: &str,
             stats.distance,
             &astar_data,
             finish,
-            closed,
         );
     }
 }
