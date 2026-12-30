@@ -53,10 +53,12 @@ En debug el programa se niega a correr, porque los tiempos no serían comparable
 Con argumentos se corre una sola combinación de open y closed, sin recompilar:
 
 ```
-./target/release/SearchAlgorithms --open quick-heap --closed judy --salida cluster_1 [--modo completa] [--coleccion Starcraft]
+./target/release/SearchAlgorithms --open quick-heap --closed judy --salida cluster_1 [--modo resta|solo-busqueda|completa] [--coleccion Starcraft]
 ```
 
 `--help` lista los nombres válidos. Los resultados quedan en `test_result/<salida>/<open>+<closed>/`, junto con el progreso, el candado (`EN_CURSO`) y la marca de terminada (`TERMINADA`) de esa combinación; con `--coleccion`, esos tres archivos llevan el nombre de la colección. Así se pueden lanzar varias combinaciones, o varias colecciones de una misma combinación, en trabajos distintos sin que se pisen. El candado guarda el nodo: si lo dejó otro nodo, el programa no puede saber si sigue corriendo y pide borrarlo a mano. Con `--modo completa`, las búsquedas van a `test_result/busquedas/<open>+<closed>/`, como en la corrida de siempre.
+
+El modo por defecto es `resta`, el mismo de la corrida sin argumentos (que escribe en `test_result/resta/`): además del tiempo de la búsqueda limpia (`execution_time`), corre tres pasadas más y guarda su tiempo en `real_ns`, `sin_open_ns` y `sin_open_ni_closed_ns`. El tiempo de la open es `real_ns − sin_open_ns` y el del closed, `sin_open_ns − sin_open_ni_closed_ns` (ver `src/medicion/tiempo_open.rs` y `tiempo_closed.rs`). En una búsqueda corta la resta puede dar negativa por ruido: conviene sumar o promediar por mapa o colección, sin recortar a 0. `solo-busqueda` corre solo la búsqueda limpia.
 
 ## Análisis
 

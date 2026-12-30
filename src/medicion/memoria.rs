@@ -149,6 +149,11 @@ impl<Open> SinTamanos<Open> {
     pub fn inner(&self) -> &Open {
         &self.open
     }
+
+    //la open de adentro, para modificarla (por ejemplo, preparar la repetición de un Grabado)
+    pub fn inner_mut(&mut self) -> &mut Open {
+        &mut self.open
+    }
 }
 
 impl<Open: OpenList> Default for SinTamanos<Open> {

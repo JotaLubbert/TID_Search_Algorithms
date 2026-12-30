@@ -19,6 +19,8 @@ use crate::closed::judy_rapido::JudyRapido;
 use crate::closed::robin_hood::RobinHood;
 use crate::heuristicas::octile_distance;
 use crate::medicion::memoria::{Medido, SinTamanos};
+use crate::medicion::tiempo_closed::{GrabadoClosed, RepeticionClosed};
+use crate::medicion::tiempo_open::{Grabado, Repeticion};
 use crate::open::{BinaryHeapOpen, OpenList, QuickHeapAvx512Open, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
 
 //cada colección de mapas es una subcarpeta con el mismo nombre en maps/ y en test_data/
@@ -47,7 +49,7 @@ fn paso_de(coleccion: &str) -> usize {
 //copia y se detuvo a propósito tras 9 mapas. Para el informe se corrió una sola pasada con cronómetro
 //en cada operación de la open ("cronometrada"); ese método se sacó del código, y el tiempo de cada
 //estructura queda para la medición por resta (ver medicion/tiempo_open.rs)
-const CORRIDAS: &[(&str, Modo)] = &[("solo_busqueda", Modo::SoloBusqueda)];
+const CORRIDAS: &[(&str, Modo)] = &[("resta", Modo::Resta)];
 const RESULTADOS: &str = "test_result";
 const BUSQUEDAS: &str = "test_result/busquedas";
 //mientras corre correr_corridas o correr_combinaciones, este archivo guarda el nodo y el número de
@@ -82,6 +84,9 @@ pub enum Modo {
     Completa,
     //solo la búsqueda limpia
     SoloBusqueda,
+    //búsqueda limpia más las tres pasadas de la medición por resta (tiempo de la open y del closed,
+    //ver run_map_struct_save). No escribe busquedas
+    Resta,
 }
 
 //true si a este mapa le falta algo en alguna estructura, en alguna de las `carpetas` que escribe la
@@ -198,6 +203,55 @@ where OpenType: OpenList, CloseType: ClosedSet,
         astar_data.open_used_bytes = con_tamanos.open_used_bytes;
     }
 
+    //3. solo en la corrida con resta: tres pasadas más, cronometradas enteras, que se diferencian en
+    //una sola estructura (ver medicion/tiempo_open.rs y medicion/tiempo_closed.rs):
+    //- real: la open real envuelta en Grabado y el closed real en GrabadoClosed
+    //- sin open: la open falsa (Repeticion) y el closed real en GrabadoClosed
+    //- sin open ni closed: Repeticion y RepeticionClosed
+    //tiempo de la open = real - sin open; tiempo del closed = sin open - sin open ni closed. Las tres
+    //van en SinTamanos para que los tamaños de la open no entren en el tiempo, como en la limpia
+    let resta = if modo == Modo::Resta {
+        //la open de la búsqueda limpia ya no hace falta: así la pasada real no paga pedirle memoria
+        //nueva al sistema
+        drop(std::mem::take(&mut astar_data.open));
+        let inicio = Instant::now();
+        let mut real = a_star::<SinTamanos<Grabado<OpenType>>, GrabadoClosed<CloseType>, _>(
+            stats.start,
+            stats.goal,
+            map,
+            octile_distance
+        ).unwrap();
+        let real_ns = inicio.elapsed().as_nanos();
+        //tienen que ser la misma búsqueda; si no, la resta no vale
+        assert_eq!(astar_data.expansions, real.expansions, "la pasada real no reprodujo la búsqueda de {nombre}");
+        real.open.inner_mut().preparar_repeticion();
+        drop(real);
+
+        let inicio = Instant::now();
+        let sin_open = a_star::<SinTamanos<Repeticion>, GrabadoClosed<CloseType>, _>(
+            stats.start,
+            stats.goal,
+            map,
+            octile_distance
+        ).unwrap();
+        let sin_open_ns = inicio.elapsed().as_nanos();
+        assert_eq!(astar_data.expansions, sin_open.expansions, "la pasada sin open no reprodujo la búsqueda de {nombre}");
+        drop(sin_open);
+
+        let inicio = Instant::now();
+        let sin_ambas = a_star::<SinTamanos<Repeticion>, RepeticionClosed, _>(
+            stats.start,
+            stats.goal,
+            map,
+            octile_distance
+        ).unwrap();
+        let sin_ambas_ns = inicio.elapsed().as_nanos();
+        assert_eq!(astar_data.expansions, sin_ambas.expansions, "la pasada sin open ni closed no reprodujo la búsqueda de {nombre}");
+        Some((real_ns, sin_open_ns, sin_ambas_ns))
+    } else {
+        None
+    };
+
     //lo que no cambia entre corridas se escribe una sola vez, en la corrida completa
     if modo == Modo::Completa {
         escritura::escribir_busqueda(
@@ -217,6 +271,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
         stats.goal,
         astar_data.expansions,
         execution_time,
+        resta,
     );
 }
 
@@ -308,7 +363,7 @@ pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
     //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
     let carpetas = match modo {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-        Modo::SoloBusqueda => vec![salida.to_string()],
+        Modo::SoloBusqueda | Modo::Resta => vec![salida.to_string()],
     };
     let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
     recorrer_escenarios(map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
@@ -337,7 +392,7 @@ macro_rules! correr_pares {
         let modo: Modo = $modo;
         let carpetas = match modo {
             Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-            Modo::SoloBusqueda => vec![salida.to_string()],
+            Modo::SoloBusqueda | Modo::Resta => vec![salida.to_string()],
         };
         let nombres: Vec<String> = vec![$(nombre_combo::<$o, $c>()),+];
         recorrer_escenarios($map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
@@ -347,7 +402,7 @@ macro_rules! correr_pares {
 }
 
 //Como correr_corridas, pero con pares (open, closed). Deja los resultados en test_result/<carpeta>/<open>+<closed>/
-//y marca la corrida con TERMINADA. Uso: correr_combinaciones(&mut array, "combinaciones", Modo::SoloBusqueda)
+//y marca la corrida con TERMINADA. Uso: correr_combinaciones(&mut array, "combinaciones", Modo::Resta)
 pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
     tomar_candado(CANDADO);
     let salida = format!("{RESULTADOS}/{carpeta}");
@@ -465,7 +520,7 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
     //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
     let carpetas = match args.mode {
         Modo::Completa => vec![BUSQUEDAS.to_string(), salida.clone()],
-        Modo::SoloBusqueda => vec![salida.clone()],
+        Modo::SoloBusqueda | Modo::Resta => vec![salida.clone()],
     };
     let inicio = Instant::now();
     recorrer_escenarios(map, &format!("{carpeta}/progreso{sufijo}.txt"), args.coleccion.as_deref(), &carpetas, &[nombre.clone()],

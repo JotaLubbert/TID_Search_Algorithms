@@ -14,7 +14,7 @@ pub struct Arguments {
 
 pub fn read_args() -> Arguments {
     let (mut open, mut closed, mut salida, mut coleccion) = (None, None, None, None);
-    let mut mode = Modo::SoloBusqueda;
+    let mut mode = Modo::Resta;
     //el primero es el nombre del ejecutable
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -30,6 +30,7 @@ pub fn read_args() -> Arguments {
             "--coleccion" => coleccion = Some(valor),
             "--modo" => {
                 mode = match valor.as_str() {
+                    "resta" => Modo::Resta,
                     "completa" => Modo::Completa,
                     "solo-busqueda" => Modo::SoloBusqueda,
                     otro => error(&format!("modo desconocido: {otro}")),
@@ -67,6 +68,6 @@ fn ayuda() {
     println!();
     println!("  --open        {}", nombres_open().join(", "));
     println!("  --closed      {}", nombres_closed().join(", "));
-    println!("  --modo        solo-busqueda (por defecto), completa");
+    println!("  --modo        resta (por defecto: tiempo total, de la open y del closed), solo-busqueda, completa");
     println!("  --coleccion   una subcarpeta de test_data/ (DragonAges, Starcraft, Mazes); por defecto todas menos Mazes");
 }

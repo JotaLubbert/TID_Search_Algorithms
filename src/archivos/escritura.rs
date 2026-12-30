@@ -20,6 +20,8 @@ use crate::open::OpenList;
 const HEADER_BUSQUEDA: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpected_distance\tactual_distance\tpath_len\texpansions\tgenerated\topen_bytes\topen_used_bytes\topen_peak_bytes\tclose_bytes\tpath";
 //expansions se repite para comprobar que cada corrida hizo la misma búsqueda
 const HEADER_TIEMPO: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpansions\texecution_time";
+//la corrida con resta agrega sus tres pasadas (ver run_map_struct_save en experimentos/corridas_open.rs)
+const HEADER_TIEMPO_RESTA: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpansions\texecution_time\treal_ns\tsin_open_ns\tsin_open_ni_closed_ns";
 
 //ruta es la ruta del archivo sin el .tsv, con la carpeta que corresponda
 //(ej. "test_result/busquedas/binary-heap/DragonAges/arena.map.scen")
@@ -71,9 +73,17 @@ pub fn escribir_tiempo(
     expansions: u64,
     //la búsqueda limpia completa, en ns
     execution_time: u128,
+    //solo en la corrida con resta: el tiempo en ns de las pasadas real, sin open y sin open ni closed.
+    //Tiempo de la open = real_ns - sin_open_ns; del closed = sin_open_ns - sin_open_ni_closed_ns
+    resta: Option<(u128, u128, u128)>,
 ) {
-    let fila = format!("{escenario}\t{}\t{}\t{}\t{}\t{expansions}\t{execution_time}", start.0, start.1, goal.0, goal.1);
-    agregar_fila(ruta, HEADER_TIEMPO, &fila);
+    let comunes = format!("{escenario}\t{}\t{}\t{}\t{}\t{expansions}\t{execution_time}", start.0, start.1, goal.0, goal.1);
+    match resta {
+        Some((real, sin_open, sin_ambas)) => {
+            agregar_fila(ruta, HEADER_TIEMPO_RESTA, &format!("{comunes}\t{real}\t{sin_open}\t{sin_ambas}"))
+        }
+        None => agregar_fila(ruta, HEADER_TIEMPO, &comunes),
+    }
 }
 
 //agrega una fila al .tsv; si el archivo no existe, lo crea con su encabezado (y su carpeta).

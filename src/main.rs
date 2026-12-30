@@ -52,7 +52,7 @@ fn main() {
 
     // ---------------- open (corridas de las estructuras de la open) ----------------
     corridas_open::correr_corridas(&mut array);
-    // corridas_open::correr_combinaciones(&mut array, "combinaciones", corridas_open::Modo::SoloBusqueda);
+    // corridas_open::correr_combinaciones(&mut array, "combinaciones", corridas_open::Modo::Resta);
 
     // ---------------- closed (corridas de las estructuras del closed) ----------------
     // tradicionales
