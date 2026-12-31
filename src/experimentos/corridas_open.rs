@@ -21,6 +21,7 @@ use crate::heuristicas::octile_distance;
 use crate::medicion::memoria::{Medido, SinTamanos};
 use crate::medicion::tiempo_closed::{GrabadoClosed, RepeticionClosed};
 use crate::medicion::tiempo_open::{Grabado, Repeticion};
+use crate::medicion::traza::{GrabaClosed, GrabaOpen, Traza, reproducir_closed, reproducir_open};
 use crate::open::{BinaryHeapOpen, OpenList, QuickHeapAvx512Open, QuickHeapOpen, QuickHeapScalarOpen, RadixAltRoundOpen, RadixHeapOpen, VebOpen};
 
 //cada colección de mapas es una subcarpeta con el mismo nombre en maps/ y en test_data/
@@ -28,8 +29,9 @@ use crate::open::{BinaryHeapOpen, OpenList, QuickHeapAvx512Open, QuickHeapOpen, 
 const MAPS_DIR: &str = "maps";
 const SCEN_DIR: &str = "test_data";
 
-//colecciones que están en test_data/ pero no se corren: Mazes no va en el informe
-const EXCLUIDAS: &[&str] = &["Mazes"];
+//colecciones que están en test_data/ pero no se corren (salvo con --coleccion). Hoy se corren todas;
+//para el informe se excluía Mazes
+const EXCLUIDAS: &[&str] = &[];
 
 //de cada .scen se corre 1 escenario de cada `paso`; las colecciones que no están acá van completas.
 //Hoy van todas completas (el informe exige correr todos los escenarios)
@@ -87,26 +89,107 @@ pub enum Modo {
     //búsqueda limpia más las tres pasadas de la medición por resta (tiempo de la open y del closed,
     //ver run_map_struct_save). No escribe busquedas
     Resta,
+    //búsqueda limpia más la medición por traza (una pasada que graba y las dos repeticiones)
+    Traza,
+    //búsqueda limpia más resta y traza
+    Ambos,
+}
+
+impl Modo {
+    fn con_resta(self) -> bool {
+        matches!(self, Modo::Resta | Modo::Ambos)
+    }
+
+    fn con_traza(self) -> bool {
+        matches!(self, Modo::Traza | Modo::Ambos)
+    }
+}
+
+//tiempo en ns de cada pasada de un escenario en run_map_struct_save (0 si ese modo no la corre), y las
+//expansiones. Lo usa estimar para calcular cuánto cuesta cada modo
+#[derive(Default, Clone, Copy)]
+struct Pasadas {
+    expansiones: u64,
+    limpia: u128,
+    real: u128,
+    sin_open: u128,
+    sin_ambas: u128,
+    grabar_traza: u128,
+    traza_open: u128,
+    traza_closed: u128,
+}
+
+//carpetas que escribe una corrida en `salida` con ese modo (las que revisa mapa_pendiente): la corrida
+//completa escribe también las búsquedas; las otras, solo sus tiempos
+fn carpetas_de(modo: Modo, salida: &str) -> Vec<String> {
+    match modo {
+        Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
+        Modo::SoloBusqueda | Modo::Resta | Modo::Traza | Modo::Ambos => vec![salida.to_string()],
+    }
 }
 
 //true si a este mapa le falta algo en alguna estructura, en alguna de las `carpetas` que escribe la
 //corrida. Un mapa a medias (la corrida se cortó mientras se escribía) se borra entero, en todas las
 //estructuras y esas carpetas, para correrlo de nuevo: así, al relanzar, la corrida sigue donde iba
 fn mapa_pendiente(carpetas: &[String], nombres: &[String], destino: &str, escenarios: usize) -> bool {
-    let rutas: Vec<String> = carpetas.iter()
-        .flat_map(|carpeta| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}.tsv")))
-        .collect();
-    //el encabezado más una fila por escenario, cada una terminada en salto de línea
-    let completo = |ruta: &String| {
-        fs::read(ruta).is_ok_and(|bytes| bytes.iter().filter(|&&c| c == b'\n').count() == escenarios + 1)
-    };
-    if rutas.iter().all(completo) {
+    if mapa_completo(carpetas, nombres, destino, escenarios) {
         return false;
     }
-    for ruta in &rutas {
+    for ruta in rutas_mapa(carpetas, nombres, destino) {
         let _ = fs::remove_file(ruta);
     }
     true
+}
+
+//como mapa_pendiente, pero sin borrar nada (lo usa estimar)
+fn mapa_completo(carpetas: &[String], nombres: &[String], destino: &str, escenarios: usize) -> bool {
+    //el encabezado más una fila por escenario, cada una terminada en salto de línea
+    rutas_mapa(carpetas, nombres, destino).iter().all(|ruta| {
+        fs::read(ruta).is_ok_and(|bytes| bytes.iter().filter(|&&c| c == b'\n').count() == escenarios + 1)
+    })
+}
+
+fn rutas_mapa(carpetas: &[String], nombres: &[String], destino: &str) -> Vec<String> {
+    carpetas.iter()
+        .flat_map(|carpeta| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}.tsv")))
+        .collect()
+}
+
+//un .scen que recorre la corrida
+struct MapaScen {
+    coleccion: String,
+    scen_file: String,
+    map_name: String,
+    //false si el .map no está en maps/<colección>
+    existe: bool,
+}
+
+//los .scen que recorre una corrida, en orden. Con `coleccion`, solo esa colección (puede ser una de
+//EXCLUIDAS); sin ella, todas menos las EXCLUIDAS (hoy ninguna)
+fn listar_mapas(coleccion: Option<&str>) -> Vec<MapaScen> {
+    let mut colecciones: Vec<String> = read_folders(SCEN_DIR).into_iter()
+        .filter(|nombre| Path::new(SCEN_DIR).join(nombre).is_dir() && match coleccion {
+            Some(pedida) => nombre == pedida,
+            None => !EXCLUIDAS.contains(&nombre.as_str()),
+        })
+        .collect();
+    colecciones.sort();
+    let mut lista = Vec::new();
+    for coleccion in colecciones {
+        let maps = read_folders(&format!("{MAPS_DIR}/{coleccion}"));
+        //en orden alfabético, para que todas las corridas recorran los mapas igual
+        let mut scen_files: Vec<String> = read_folders(&format!("{SCEN_DIR}/{coleccion}")).into_iter().collect();
+        scen_files.sort();
+        for scen_file in scen_files {
+            let Some(map_name) = scen_file.strip_suffix(".scen") else {
+                panic!("{SCEN_DIR}/{coleccion}/{scen_file} no es un .scen, probablemente estás leyendo el directorio equivocado");
+            };
+            let existe = maps.contains(map_name);
+            let map_name = map_name.to_string();
+            lista.push(MapaScen { coleccion: coleccion.clone(), scen_file, map_name, existe });
+        }
+    }
+    lista
 }
 
 //carga cada mapa con escenarios y le pasa a `correr` sus escenarios (ya muestreados), uno por uno,
@@ -127,48 +210,33 @@ fn recorrer_escenarios(map: &mut CustomMap, progreso: &str, coleccion: Option<&s
         let _ = std::io::Write::write_all(&mut progreso, format!("{texto}\n").as_bytes());
     };
 
-    let mut colecciones: Vec<String> = read_folders(SCEN_DIR).into_iter()
-        .filter(|nombre| Path::new(SCEN_DIR).join(nombre).is_dir() && match coleccion {
-            Some(pedida) => nombre == pedida,
-            None => !EXCLUIDAS.contains(&nombre.as_str()),
-        })
-        .collect();
-    colecciones.sort();
-    for coleccion in colecciones {
-        let maps = read_folders(&format!("{MAPS_DIR}/{coleccion}"));
-        let paso = paso_de(&coleccion);
-        //en orden alfabético, para que todas las corridas recorran los mapas igual
-        let mut scen_files: Vec<String> = read_folders(&format!("{SCEN_DIR}/{coleccion}")).into_iter().collect();
-        scen_files.sort();
-        for scen_file in scen_files {
-            let Some(map_name) = scen_file.strip_suffix(".scen") else {
-                panic!("{SCEN_DIR}/{coleccion}/{scen_file} no es un .scen, probablemente estás leyendo el directorio equivocado");
-            };
-            if !maps.contains(map_name) {
-                anotar(format!("No se encontró el mapa {MAPS_DIR}/{coleccion}/{map_name}."));
-                continue;
-            }
-            //la primera línea del .scen es la versión del formato
-            let escenarios = read_lines(&format!("{SCEN_DIR}/{coleccion}/{scen_file}"));
-            let destino = format!("{coleccion}/{scen_file}");
-            if !mapa_pendiente(carpetas, nombres, &destino, escenarios.len().saturating_sub(1).div_ceil(paso)) {
-                anotar(format!("Ya estaba: {coleccion}/{map_name}"));
-                continue;
-            }
-            *map = [[false; 2048]; 2048];
-            read_map(map, &format!("{MAPS_DIR}/{coleccion}/{map_name}"));
-            for (escenario, line) in escenarios.into_iter().skip(1).enumerate().step_by(paso) {
-                correr(map, decode_scen(line), &destino, escenario);
-            }
-            let minutos = inicio.elapsed().as_secs() / 60;
-            anotar(format!("Finish map: {coleccion}/{map_name} ({} h {:02} min)", minutos / 60, minutos % 60));
+    for MapaScen { coleccion, scen_file, map_name, existe } in listar_mapas(coleccion) {
+        if !existe {
+            anotar(format!("No se encontró el mapa {MAPS_DIR}/{coleccion}/{map_name}."));
+            continue;
         }
+        let paso = paso_de(&coleccion);
+        //la primera línea del .scen es la versión del formato
+        let escenarios = read_lines(&format!("{SCEN_DIR}/{coleccion}/{scen_file}"));
+        let destino = format!("{coleccion}/{scen_file}");
+        if !mapa_pendiente(carpetas, nombres, &destino, escenarios.len().saturating_sub(1).div_ceil(paso)) {
+            anotar(format!("Ya estaba: {coleccion}/{map_name}"));
+            continue;
+        }
+        *map = [[false; 2048]; 2048];
+        read_map(map, &format!("{MAPS_DIR}/{coleccion}/{map_name}"));
+        for (escenario, line) in escenarios.into_iter().skip(1).enumerate().step_by(paso) {
+            correr(map, decode_scen(line), &destino, escenario);
+        }
+        let minutos = inicio.elapsed().as_secs() / 60;
+        anotar(format!("Finish map: {coleccion}/{map_name} ({} h {:02} min)", minutos / 60, minutos % 60));
     }
 }
 
 //`nombre` es la subcarpeta de resultados: solo el de la open si el closed es el HashMap de siempre (así
-//siguen valiendo las corridas ya hechas), o "open+closed" en las combinaciones (ver nombre_combo)
-fn run_map_struct_save<OpenType, CloseType>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo, nombre: &str)
+//siguen valiendo las corridas ya hechas), o "open+closed" en las combinaciones (ver nombre_combo).
+//`busquedas` es donde la corrida completa escribe las búsquedas: BUSQUEDAS, salvo en estimar
+fn run_map_struct_save<OpenType, CloseType>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo, nombre: &str, busquedas: &str) -> Pasadas
 where OpenType: OpenList, CloseType: ClosedSet,
 {
     //1. búsqueda limpia, cronometrada entera: es el tiempo total (execution_time). La open va
@@ -184,6 +252,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
     ).unwrap();
     let execution_time = star_time.elapsed().as_nanos();
     let open_peak_bytes = astar_data.open.inner().peak_bytes();
+    let mut pasadas = Pasadas { expansiones: astar_data.expansions, limpia: execution_time, ..Pasadas::default() };
 
     //2. solo en la corrida completa: la misma búsqueda otra vez, sin SinTamanos, para los tamaños de la
     //open al llegar a la meta (en la limpia, SinTamanos los dejó en 0). Su tiempo no se usa
@@ -210,7 +279,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
     //- sin open ni closed: Repeticion y RepeticionClosed
     //tiempo de la open = real - sin open; tiempo del closed = sin open - sin open ni closed. Las tres
     //van en SinTamanos para que los tamaños de la open no entren en el tiempo, como en la limpia
-    let resta = if modo == Modo::Resta {
+    let resta = if modo.con_resta() {
         //la open de la búsqueda limpia ya no hace falta: así la pasada real no paga pedirle memoria
         //nueva al sistema
         drop(std::mem::take(&mut astar_data.open));
@@ -247,7 +316,31 @@ where OpenType: OpenList, CloseType: ClosedSet,
         ).unwrap();
         let sin_ambas_ns = inicio.elapsed().as_nanos();
         assert_eq!(astar_data.expansions, sin_ambas.expansions, "la pasada sin open ni closed no reprodujo la búsqueda de {nombre}");
+        (pasadas.real, pasadas.sin_open, pasadas.sin_ambas) = (real_ns, sin_open_ns, sin_ambas_ns);
         Some((real_ns, sin_open_ns, sin_ambas_ns))
+    } else {
+        None
+    };
+
+    //4. solo en la corrida con traza: una pasada que graba las operaciones de la open y del closed, y
+    //después cada traza repetida sobre una estructura nueva, sin A* (ver medicion/traza.rs). Lo que se
+    //guarda es el tiempo de cada repetición; el de la pasada que graba solo lo usa estimar
+    let traza = if modo.con_traza() {
+        drop(std::mem::take(&mut astar_data.open));
+        let inicio = Instant::now();
+        let mut grabada = a_star::<SinTamanos<GrabaOpen<OpenType>>, GrabaClosed<CloseType>, _>(
+            stats.start,
+            stats.goal,
+            map,
+            octile_distance
+        ).unwrap();
+        pasadas.grabar_traza = inicio.elapsed().as_nanos();
+        assert_eq!(astar_data.expansions, grabada.expansions, "la pasada que graba la traza no reprodujo la búsqueda de {nombre}");
+        let traza = Traza::tomar(grabada.open.inner_mut());
+        drop(grabada);
+        pasadas.traza_open = reproducir_open::<OpenType>(&traza.open);
+        pasadas.traza_closed = reproducir_closed::<CloseType>(&traza.closed);
+        Some((pasadas.traza_open, pasadas.traza_closed))
     } else {
         None
     };
@@ -255,7 +348,7 @@ where OpenType: OpenList, CloseType: ClosedSet,
     //lo que no cambia entre corridas se escribe una sola vez, en la corrida completa
     if modo == Modo::Completa {
         escritura::escribir_busqueda(
-            format!("{BUSQUEDAS}/{nombre}/{destino}"),
+            format!("{busquedas}/{nombre}/{destino}"),
             escenario,
             stats.start,
             stats.goal,
@@ -272,12 +365,14 @@ where OpenType: OpenList, CloseType: ClosedSet,
         astar_data.expansions,
         execution_time,
         resta,
+        traza,
     );
+    pasadas
 }
 
 //corrida de siempre: la open cambia y el closed es el HashMap
 fn run_open_struct_save<OpenType: OpenList>(map: &CustomMap, stats: MapStats, destino: &str, escenario: usize, salida: &str, modo: Modo) {
-    run_map_struct_save::<OpenType, HashMap<Coords, SearchNode>>(map, stats, destino, escenario, salida, modo, OpenType::NAME);
+    run_map_struct_save::<OpenType, HashMap<Coords, SearchNode>>(map, stats, destino, escenario, salida, modo, OpenType::NAME, BUSQUEDAS);
 }
 
 //Impide que corran dos copias del programa a la vez sobre los mismos resultados: las dos escribirían en
@@ -360,11 +455,7 @@ pub fn correr_corridas(map: &mut CustomMap) {
 }
 
 pub fn test_structur_per_map(map: &mut CustomMap, salida: &str, modo: Modo) {
-    //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
-    let carpetas = match modo {
-        Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-        Modo::SoloBusqueda | Modo::Resta => vec![salida.to_string()],
-    };
+    let carpetas = carpetas_de(modo, salida);
     let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
     recorrer_escenarios(map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
         run_open_struct_save::<BinaryHeapOpen>(map, stats, destino, escenario, salida, modo);
@@ -390,13 +481,10 @@ macro_rules! correr_pares {
     ($map:expr, $salida:expr, $modo:expr, [$(($o:ty, $c:ty)),+ $(,)?]) => {{
         let salida: &str = $salida;
         let modo: Modo = $modo;
-        let carpetas = match modo {
-            Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-            Modo::SoloBusqueda | Modo::Resta => vec![salida.to_string()],
-        };
+        let carpetas = carpetas_de(modo, salida);
         let nombres: Vec<String> = vec![$(nombre_combo::<$o, $c>()),+];
         recorrer_escenarios($map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
-            $( run_map_struct_save::<$o, $c>(map, stats, destino, escenario, salida, modo, &nombre_combo::<$o, $c>()); )+
+            $( run_map_struct_save::<$o, $c>(map, stats, destino, escenario, salida, modo, &nombre_combo::<$o, $c>(), BUSQUEDAS); )+
         });
     }};
 }
@@ -504,6 +592,10 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
     {
         cli::error(&format!("no existe la colección {SCEN_DIR}/{coleccion}"));
     }
+    if let Some(muestra) = args.estimar {
+        estimar::<O, C>(map, args, muestra);
+        return;
+    }
     let nombre = nombre_combo::<O, C>();
     let salida = format!("{RESULTADOS}/{}", args.salida);
     let carpeta = format!("{salida}/{nombre}");
@@ -517,19 +609,212 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
     tomar_candado(&candado);
     println!("Combinación {nombre} ({:?}) en {carpeta}", args.mode);
 
-    //la corrida completa escribe también las búsquedas; las otras, solo sus tiempos
-    let carpetas = match args.mode {
-        Modo::Completa => vec![BUSQUEDAS.to_string(), salida.clone()],
-        Modo::SoloBusqueda | Modo::Resta => vec![salida.clone()],
-    };
+    let carpetas = carpetas_de(args.mode, &salida);
     let inicio = Instant::now();
     recorrer_escenarios(map, &format!("{carpeta}/progreso{sufijo}.txt"), args.coleccion.as_deref(), &carpetas, &[nombre.clone()],
         |map, stats, destino, escenario| {
-            run_map_struct_save::<O, C>(map, stats, destino, escenario, &salida, args.mode, &nombre);
+            run_map_struct_save::<O, C>(map, stats, destino, escenario, &salida, args.mode, &nombre, BUSQUEDAS);
         });
     let minutos = inicio.elapsed().as_secs() / 60;
     fs::write(&marca, format!("{:?}, {} h {:02} min desde el último lanzamiento\n", args.mode, minutos / 60, minutos % 60))
         .expect("no se pudo escribir la marca de terminada");
     let _ = fs::remove_file(&candado);
     println!("{nombre}{sufijo} terminada");
+}
+
+//--estimar: estima cuánto tardaría correr esta combinación en cada modo, en esta máquina, sin correrla.
+//De cada mapa pendiente (los completos no cuentan, igual que al relanzar) corre `muestra` escenarios
+//repartidos a lo largo del .scen, que está ordenado por largo del camino, así que la muestra cubre
+//desde los cortos hasta los largos. Cada uno pasa por run_map_struct_save en Modo::Ambos, que corre
+//todas las pasadas, con la misma escritura de resultados que la corrida real pero en una carpeta
+//temporal que se borra al final (así el costo de escribir, que en un disco de red puede pesar, también
+//entra). Del tiempo de cada pasada sale lo que costaría cada modo (ver costos).
+//Tiempo de un mapa = lo que tardó cargarlo + promedio de su muestra × escenarios que se corren.
+//El margen es ±2 errores estándar, sumando la varianza de la muestra de cada mapa; con escenarios
+//repartidos parejo la estimación suele ser mejor que ese margen.
+//Antes de medir, CALENTAMIENTO segundos de búsquedas que no cuentan: una CPU recién desocupada corre
+//un rato en turbo, más rápido que en una corrida de horas, y sin calentar la estimación salía hasta
+//un 40 % corta (en un notebook: 14 s estimados en frío y 22 s en caliente; con calentamiento, 21 s
+//estimados contra 22 s reales).
+//Deja en la carpeta de la combinación estimacion.tsv (una fila por mapa, con lo estimado para cada
+//modo y su varianza) y estimacion_muestra.tsv (los tiempos de cada pasada de cada escenario de la
+//muestra); con --coleccion llevan su nombre. scripts/resumir-estimacion.py suma las combinaciones
+const CALENTAMIENTO: std::time::Duration = std::time::Duration::from_secs(30);
+const MODOS_ESTIMADOS: [&str; 4] = ["solo-busqueda", "resta", "traza", "ambos"];
+
+//segundos que costaría un escenario en cada modo de MODOS_ESTIMADOS, a partir de sus pasadas en
+//Modo::Ambos y de lo que tardó entero (`total`). Lo que no es pasada (escribir la fila, comprobar las
+//expansiones, liberar memoria) se le suma a todos los modos
+fn costos(p: &Pasadas, total: f64) -> [f64; 4] {
+    let s = |ns: u128| ns as f64 / 1e9;
+    let todas = [p.limpia, p.real, p.sin_open, p.sin_ambas, p.grabar_traza, p.traza_open, p.traza_closed];
+    let resto = (total - todas.iter().map(|&ns| s(ns)).sum::<f64>()).max(0.0);
+    let limpia = s(p.limpia) + resto;
+    let resta = s(p.real) + s(p.sin_open) + s(p.sin_ambas);
+    let traza = s(p.grabar_traza) + s(p.traza_open) + s(p.traza_closed);
+    [limpia, limpia + resta, limpia + traza, limpia + resta + traza]
+}
+
+//lo estimado de una colección (o del total): por modo, segundos y varianza
+#[derive(Default)]
+struct Estimado {
+    mapas: usize,
+    escenarios: usize,
+    segundos: [f64; 4],
+    varianza: [f64; 4],
+}
+
+impl Estimado {
+    fn sumar(&mut self, otro: &Estimado) {
+        self.mapas += otro.mapas;
+        self.escenarios += otro.escenarios;
+        for m in 0..4 {
+            self.segundos[m] += otro.segundos[m];
+            self.varianza[m] += otro.varianza[m];
+        }
+    }
+
+    fn imprimir(&self, nombre: &str) {
+        print!("{nombre:<16}{:>7}{:>12}", self.mapas, self.escenarios);
+        for s in self.segundos {
+            print!("{:>16}", duracion(s));
+        }
+        println!();
+    }
+}
+
+fn estimar<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments, muestra: usize) {
+    let nombre = nombre_combo::<O, C>();
+    let salida = format!("{RESULTADOS}/{}", args.salida);
+    let carpeta = format!("{salida}/{nombre}");
+    let carpetas = carpetas_de(args.mode, &salida);
+    let sufijo = args.coleccion.as_ref().map_or(String::new(), |c| format!("_{c}"));
+    //dentro de la salida, para escribir en el mismo disco que la corrida real; mapa_pendiente nunca
+    //mira esta carpeta
+    let temporal = format!("{salida}/.estimar-{nombre}{sufijo}-{}", std::process::id());
+    let busquedas = format!("{temporal}/busquedas");
+    println!("Estimando {nombre} en {}, con hasta {muestra} escenarios por mapa", nodo());
+
+    //los dos archivos se reescriben enteros y se les agrega una fila por mapa a medida que avanza, así
+    //lo estimado hasta ahí queda aunque se corte
+    fs::create_dir_all(&carpeta).expect("no se pudo crear la carpeta de la combinación");
+    let por_mapa = format!("{carpeta}/estimacion{sufijo}.tsv");
+    let de_muestra = format!("{carpeta}/estimacion_muestra{sufijo}.tsv");
+    let columnas: Vec<String> = MODOS_ESTIMADOS.iter().map(|m| format!("{m}_s\t{m}_var")).collect();
+    fs::write(&por_mapa, format!("coleccion\tmapa\tescenarios\tmuestra\tcarga_s\t{}\n", columnas.join("\t")))
+        .expect("no se pudo escribir la estimación");
+    fs::write(&de_muestra, "coleccion\tmapa\tescenario\texpansions\tlimpia_ns\treal_ns\tsin_open_ns\tsin_open_ni_closed_ns\tgrabar_traza_ns\ttraza_open_ns\ttraza_closed_ns\ttotal_ns\n")
+        .expect("no se pudo escribir la muestra de la estimación");
+    let agregar = |ruta: &str, fila: String| {
+        let mut archivo = fs::OpenOptions::new().append(true).open(ruta).expect("no se pudo abrir la estimación");
+        std::io::Write::write_all(&mut archivo, fila.as_bytes()).expect("no se pudo escribir la estimación");
+    };
+
+    let mut por_coleccion: Vec<(String, Estimado)> = Vec::new();
+    let mut completos = 0;
+    let mut calentada = false;
+    let inicio = Instant::now();
+    for MapaScen { coleccion, scen_file, map_name, existe } in listar_mapas(args.coleccion.as_deref()) {
+        if !existe {
+            println!("No se encontró el mapa {MAPS_DIR}/{coleccion}/{map_name}.");
+            continue;
+        }
+        let paso = paso_de(&coleccion);
+        //los mismos escenarios que correría recorrer_escenarios (la primera línea es la versión)
+        let escenarios: Vec<(usize, String)> = read_lines(&format!("{SCEN_DIR}/{coleccion}/{scen_file}"))
+            .into_iter().skip(1).enumerate().step_by(paso).collect();
+        let n = escenarios.len();
+        let destino = format!("{coleccion}/{scen_file}");
+        if n == 0 || mapa_completo(&carpetas, std::slice::from_ref(&nombre), &destino, n) {
+            completos += 1;
+            continue;
+        }
+        let carga = Instant::now();
+        *map = [[false; 2048]; 2048];
+        read_map(map, &format!("{MAPS_DIR}/{coleccion}/{map_name}"));
+        let carga = carga.elapsed().as_secs_f64();
+
+        //el centro de cada uno de k tramos iguales del .scen: distintos entre sí porque n >= k
+        let k = muestra.min(n);
+        let correr_muestra = |map: &CustomMap, j: usize| {
+            let (escenario, linea) = &escenarios[(2 * j + 1) * n / (2 * k)];
+            let t = Instant::now();
+            let pasadas = run_map_struct_save::<O, C>(map, decode_scen(linea.clone()), &destino, *escenario, &temporal, Modo::Ambos, &nombre, &busquedas);
+            (*escenario, pasadas, t.elapsed().as_secs_f64())
+        };
+        //en el primer mapa pendiente, su muestra una y otra vez hasta que pase el calentamiento
+        if !calentada {
+            println!("Calentando la CPU {} s...", CALENTAMIENTO.as_secs());
+            let t = Instant::now();
+            for j in (0..k).cycle() {
+                if t.elapsed() >= CALENTAMIENTO {
+                    break;
+                }
+                correr_muestra(map, j);
+            }
+            calentada = true;
+        }
+
+        let mut tiempos: [Vec<f64>; 4] = Default::default();
+        for j in 0..k {
+            let (escenario, p, total) = correr_muestra(map, j);
+            for (m, costo) in costos(&p, total).into_iter().enumerate() {
+                tiempos[m].push(costo);
+            }
+            agregar(&de_muestra, format!("{coleccion}\t{map_name}\t{escenario}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                p.expansiones, p.limpia, p.real, p.sin_open, p.sin_ambas, p.grabar_traza, p.traza_open, p.traza_closed, (total * 1e9) as u128));
+        }
+        let mut mapa = Estimado { mapas: 1, escenarios: n, ..Estimado::default() };
+        for m in 0..4 {
+            let promedio = tiempos[m].iter().sum::<f64>() / k as f64;
+            mapa.segundos[m] = carga + promedio * n as f64;
+            //varianza de la estimación del mapa: n² · s²/k, con la corrección por población finita
+            if k > 1 {
+                let s2 = tiempos[m].iter().map(|t| (t - promedio).powi(2)).sum::<f64>() / (k - 1) as f64;
+                mapa.varianza[m] = (n * n) as f64 * s2 / k as f64 * (1.0 - k as f64 / n as f64);
+            }
+        }
+        let valores: Vec<String> = (0..4).map(|m| format!("{:.3}\t{:.6}", mapa.segundos[m], mapa.varianza[m])).collect();
+        agregar(&por_mapa, format!("{coleccion}\t{map_name}\t{n}\t{k}\t{carga:.4}\t{}\n", valores.join("\t")));
+
+        if por_coleccion.last().is_none_or(|(nombre, _)| *nombre != coleccion) {
+            por_coleccion.push((coleccion.clone(), Estimado::default()));
+        }
+        por_coleccion.last_mut().unwrap().1.sumar(&mapa);
+    }
+    let _ = fs::remove_dir_all(&temporal);
+    let demora = inicio.elapsed().as_secs_f64();
+
+    println!();
+    print!("{:<16}{:>7}{:>12}", "colección", "mapas", "escenarios");
+    for m in MODOS_ESTIMADOS {
+        print!("{m:>16}");
+    }
+    println!();
+    let mut total = Estimado::default();
+    for (coleccion, estimado) in &por_coleccion {
+        estimado.imprimir(coleccion);
+        total.sumar(estimado);
+    }
+    total.imprimir("total");
+    print!("{:<35}", "margen (95 %)");
+    for v in total.varianza {
+        print!("{:>16}", format!("± {}", duracion(2.0 * v.sqrt())));
+    }
+    println!();
+    if completos > 0 {
+        println!("{completos} mapas ya estaban completos y no cuentan");
+    }
+    println!("La estimación tardó {}. El detalle quedó en {por_mapa} y {de_muestra}.", duracion(demora));
+    println!("Es tiempo de una sola copia del programa en esta máquina; en el cluster, córrela en el mismo tipo de nodo.");
+}
+
+//"3 h 05 min", "12 min 30 s" o "45 s"
+fn duracion(segundos: f64) -> String {
+    let s = segundos.round() as u64;
+    match s {
+        0..60 => format!("{s} s"),
+        60..3600 => format!("{} min {:02} s", s / 60, s % 60),
+        _ => format!("{} h {:02} min", s / 3600, s % 3600 / 60),
+    }
 }
