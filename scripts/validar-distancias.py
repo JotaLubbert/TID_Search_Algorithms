@@ -20,7 +20,7 @@ raiz = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().pare
 for carpeta in sorted(c for c in raiz.iterdir() if c.is_dir()):
     revisados = 0
     malos = 0
-    for archivo in sorted(carpeta.rglob("*.tsv")):
+    for archivo in sorted(p for p in carpeta.rglob("*.tsv*") if p.name.endswith((".tsv", ".tsv.gz"))):
         if not set(COLUMNAS) <= set(pd.read_csv(archivo, sep="\t", nrows=0).columns):
             continue
         #solo las dos columnas que se comparan; la del camino es la más pesada y no se usa

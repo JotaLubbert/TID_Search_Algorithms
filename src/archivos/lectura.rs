@@ -1,5 +1,7 @@
 use std::fs;
-use std::{collections::HashSet, fs::read_to_string};
+use std::io::Read;
+use std::collections::HashSet;
+use flate2::read::GzDecoder;
 
 use crate::a_star::CustomMap;
 #[derive(Clone, Copy, Debug)]
@@ -13,8 +15,21 @@ pub fn is_travesable(c: u8)->bool{
     return matches!(c, b'.' | b'G' | b'S');
 }
 
+//Lee un texto plano o comprimido: si `path` no existe pero existe `path.gz`, lo descomprime.
+//Así el resto del programa usa siempre el nombre sin .gz (ej. arena.map aunque esté arena.map.gz)
+fn read_text(path: &str) -> String {
+    let gz_path = if path.ends_with(".gz") { path.to_string() } else { format!("{path}.gz") };
+    if !path.ends_with(".gz") && std::path::Path::new(path).is_file() {
+        return fs::read_to_string(path).unwrap_or_else(|e| panic!("no se pudo leer {path}: {e}"));
+    }
+    let file = fs::File::open(&gz_path).unwrap_or_else(|e| panic!("no se pudo abrir {path} ni {gz_path}: {e}"));
+    let mut text = String::new();
+    GzDecoder::new(file).read_to_string(&mut text).unwrap_or_else(|e| panic!("no se pudo descomprimir {gz_path}: {e}"));
+    text
+}
+
 pub fn read_lines(path:&str)-> Vec<String>{
-    read_to_string(path).unwrap() // panic on possible file-reading errors
+    read_text(path)
         .lines()  // split the string into an iterator of string slices
         .map(String::from)  // make each slice into a string
         .collect()  // gather them together into a vector
@@ -62,6 +77,8 @@ pub fn read_folders(folder: &str)->HashSet<String>{
     for file in paths{
         let name = file.unwrap();
         let name = name.file_name().to_str().unwrap().to_string();
+        //un archivo comprimido se lista con su nombre sin .gz (ver read_text)
+        let name = name.strip_suffix(".gz").map(String::from).unwrap_or(name);
         files_found.insert(name);
     }
     return files_found;
