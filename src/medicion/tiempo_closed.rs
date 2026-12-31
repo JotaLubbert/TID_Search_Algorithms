@@ -1,93 +1,109 @@
-use std::cell::Cell;
-use std::time::Instant;
+use std::cell::{Cell, RefCell};
 
 use crate::a_star::{Coords, SearchNode};
 use crate::closed::ClosedSet;
 
-// acumulado de una corrida de A*: tiempo y cantidad de operaciones sobre el Closed
-#[derive(Clone, Copy, Default, Debug)]
-pub struct ClosedStats {
-    pub get_ns: u64,
-    pub gets: u64,
-    pub insert_ns: u64,
-    pub inserts: u64,
-}
+//Medición por resta del tiempo que usa el closed.
+//Es la misma idea que en tiempo_open.rs, aplicada al closed. Las dos pasadas usan la open falsa
+//(Repeticion de tiempo_open.rs), así que lo único que cambia entre ellas es el closed:
+//1. con el closed envuelto en GrabadoClosed, que anota qué respondió cada get y en qué orden
+//2. con RepeticionClosed, un closed falso que devuelve esas mismas respuestas en el mismo orden sin
+//   buscar nada y no guarda lo que A* le inserta
+//A* toma las mismas decisiones en las dos (los mismos g para comparar), así que la diferencia de
+//tiempo es lo que costó el closed, incluido lo que su uso de la caché le cuesta al resto de A*.
+//Anotar una respuesta (un push en un Vec) cuesta lo mismo que leerla en la repetición, así que ese
+//costo se cancela en la resta.
+//Orden de las pasadas: la open real envuelta en Grabado (deja lista la cinta de la open), luego las
+//dos de aquí. Repeticion devuelve su cinta intacta al terminar, así que sirve para las dos.
 
 thread_local! {
-    static STATS: Cell<ClosedStats> = Cell::new(ClosedStats::default());
-    static SOBRECOSTO_NS: Cell<f64> = Cell::new(0.0);
+    //la grabación pasa por aquí porque A* crea el closed con new() y lo destruye antes de volver (no
+    //viaja en el resultado): no hay otra forma de darle datos ni de sacárselos. Además guarda la
+    //capacidad entre búsquedas: así grabar no pide memoria durante la búsqueda real
+    static CINTA_CLOSED: RefCell<Vec<Option<SearchNode>>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn reset_stats() {
-    STATS.with(|s| s.set(ClosedStats::default()));
+//Envoltorio que deja pasar todo al closed real y anota la respuesta de cada get
+pub struct GrabadoClosed<C> {
+    closed: C,
+    //RefCell porque get recibe &self
+    respuestas: RefCell<Vec<Option<SearchNode>>>,
 }
 
-// devuelve los tiempos con el costo del propio cronómetro ya descontado
-pub fn take_stats() -> ClosedStats {
-    let raw = STATS.with(|s| s.get());
-    let o = SOBRECOSTO_NS.with(|o| o.get());
-    ClosedStats {
-        get_ns: (raw.get_ns as f64 - o * raw.gets as f64).max(0.0) as u64,
-        gets: raw.gets,
-        insert_ns: (raw.insert_ns as f64 - o * raw.inserts as f64).max(0.0) as u64,
-        inserts: raw.inserts,
-    }
-}
-
-// mide cuánto marca el cronómetro cuando no hay nada entre las dos lecturas
-pub fn calibrar() -> f64 {
-    let n = 2_000_000u64;
-    let mut total = 0u64;
-    for _ in 0..n {
-        let t = Instant::now();
-        total += t.elapsed().as_nanos() as u64;
-    }
-    let o = total as f64 / n as f64;
-    SOBRECOSTO_NS.with(|c| c.set(o));
-    o
-}
-
-// envuelve cualquier Closed y cronometra cada get e insert
-pub struct Timed<C: ClosedSet> {
-    inner: C,
-}
-
-impl<C: ClosedSet> ClosedSet for Timed<C> {
+impl<C: ClosedSet> ClosedSet for GrabadoClosed<C> {
     const NAME: &'static str = C::NAME;
+
     fn new() -> Self {
-        Timed { inner: C::new() }
+        //reutiliza el Vec (y su capacidad) de la búsqueda anterior
+        let mut respuestas = CINTA_CLOSED.with(|cinta| std::mem::take(&mut *cinta.borrow_mut()));
+        respuestas.clear();
+        Self { closed: C::new(), respuestas: RefCell::new(respuestas) }
     }
 
     fn get(&self, c: Coords) -> Option<&SearchNode> {
-        let t = Instant::now();
-        let r = self.inner.get(c);
-        let dt = t.elapsed().as_nanos() as u64;
-        STATS.with(|s| {
-            let mut v = s.get();
-            v.get_ns += dt;
-            v.gets += 1;
-            s.set(v);
-        });
-        r
+        let node = self.closed.get(c);
+        self.respuestas.borrow_mut().push(node.copied());
+        node
     }
 
     fn insert(&mut self, node: SearchNode) {
-        let t = Instant::now();
-        self.inner.insert(node);
-        let dt = t.elapsed().as_nanos() as u64;
-        STATS.with(|s| {
-            let mut v = s.get();
-            v.insert_ns += dt;
-            v.inserts += 1;
-            s.set(v);
-        });
+        self.closed.insert(node);
+    }
+
+    //A* los pide al llegar a la meta y entran en el tiempo de esta pasada: es parte de lo que cuesta
+    //el closed (RepeticionClosed devuelve 0)
+    fn size_in_bytes(&self) -> usize {
+        self.closed.size_in_bytes()
     }
 
     fn len(&self) -> usize {
-        self.inner.len()
+        self.closed.len()
+    }
+}
+
+impl<C> Drop for GrabadoClosed<C> {
+    //A* destruye el closed al terminar: aquí la grabación queda lista para la próxima RepeticionClosed
+    fn drop(&mut self) {
+        let respuestas = std::mem::take(self.respuestas.get_mut());
+        CINTA_CLOSED.with(|cinta| *cinta.borrow_mut() = respuestas);
+    }
+}
+
+//Closed falso: devuelve la grabación en orden y no guarda lo que A* le inserta
+pub struct RepeticionClosed {
+    respuestas: Vec<Option<SearchNode>>,
+    //Cell porque get recibe &self
+    siguiente: Cell<usize>,
+}
+
+impl ClosedSet for RepeticionClosed {
+    const NAME: &'static str = "repeticion";
+
+    fn new() -> Self {
+        Self { respuestas: CINTA_CLOSED.with(|cinta| std::mem::take(&mut *cinta.borrow_mut())), siguiente: Cell::new(0) }
     }
 
+    fn get(&self, _c: Coords) -> Option<&SearchNode> {
+        let i = self.siguiente.get();
+        self.siguiente.set(i + 1);
+        //si A* pide más get que en la búsqueda grabada, no es la misma búsqueda y la resta no vale
+        self.respuestas.get(i).expect("RepeticionClosed: más get que en la búsqueda grabada").as_ref()
+    }
+
+    fn insert(&mut self, _node: SearchNode) {}
+
     fn size_in_bytes(&self) -> usize {
-        self.inner.size_in_bytes()
+        0
+    }
+
+    fn len(&self) -> usize {
+        0
+    }
+}
+
+impl Drop for RepeticionClosed {
+    //devuelve el Vec para que el próximo GrabadoClosed reutilice su capacidad
+    fn drop(&mut self) {
+        CINTA_CLOSED.with(|cinta| *cinta.borrow_mut() = std::mem::take(&mut self.respuestas));
     }
 }

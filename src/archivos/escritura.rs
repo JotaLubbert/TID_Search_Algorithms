@@ -5,7 +5,6 @@ use std::path::Path;
 
 use crate::a_star::{AStarResults, Coords};
 use crate::archivos::lectura::read_folders;
-use crate::medicion::tiempo_closed::ClosedStats;
 use crate::open::OpenList;
 
 //Los resultados van en dos tipos de .tsv, uno por mapa, estructura y tipo (ver correr_corridas en
@@ -22,8 +21,10 @@ use crate::open::OpenList;
 const HEADER_BUSQUEDA: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpected_distance\tactual_distance\tpath_len\texpansions\tgenerated\topen_bytes\topen_used_bytes\topen_peak_bytes\tclose_bytes\tpath";
 //expansions se repite para comprobar que cada corrida hizo la misma búsqueda
 const HEADER_TIEMPO: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpansions\texecution_time";
-//la corrida completa agrega la pasada con cronómetro
-const HEADER_TIEMPO_CRONOMETRO: &str = "escenario\tstart_x\tstart_y\tgoal_x\tgoal_y\texpansions\texecution_time\topen_timer_ns\topen_intervals\tclock_overhead_ns";
+//la corrida con resta agrega sus tres pasadas, y la con traza sus dos repeticiones; la con ambas, las
+//dos cosas en ese orden (ver run_map_struct_save en experimentos/corridas_open.rs)
+const COLUMNAS_RESTA: &str = "\treal_ns\tsin_open_ns\tsin_open_ni_closed_ns";
+const COLUMNAS_TRAZA: &str = "\ttraza_open_ns\ttraza_closed_ns";
 
 //ruta es la ruta del archivo sin el .tsv, con la carpeta que corresponda
 //(ej. "test_result/busquedas/binary-heap/DragonAges/arena.map.scen")
@@ -75,18 +76,23 @@ pub fn escribir_tiempo(
     expansions: u64,
     //la búsqueda limpia completa, en ns
     execution_time: u128,
-    //la pasada con cronómetro (ver medicion/tiempo_open.rs), solo en la corrida completa: suma cruda de los
-    //intervalos en ns, cuántos intervalos fueron y cuánto mide un intervalo vacío en ns. El tiempo
-    //de la open es open_timer_ns − open_intervals × clock_overhead_ns
-    cronometro: Option<(u64, u64, f64)>,
+    //con resta: el tiempo en ns de las pasadas real, sin open y sin open ni closed.
+    //Tiempo de la open = real_ns - sin_open_ns; del closed = sin_open_ns - sin_open_ni_closed_ns
+    resta: Option<(u128, u128, u128)>,
+    //con traza: el tiempo en ns de repetir la traza de la open y la del closed (ver medicion/traza.rs)
+    traza: Option<(u128, u128)>,
 ) {
-    let comunes = format!("{escenario}\t{}\t{}\t{}\t{}\t{expansions}\t{execution_time}", start.0, start.1, goal.0, goal.1);
-    match cronometro {
-        Some((ns, intervalos, reloj_ns)) => {
-            agregar_fila(ruta, HEADER_TIEMPO_CRONOMETRO, &format!("{comunes}\t{ns}\t{intervalos}\t{reloj_ns:.3}"))
-        }
-        None => agregar_fila(ruta, HEADER_TIEMPO, &comunes),
+    let mut header = HEADER_TIEMPO.to_string();
+    let mut fila = format!("{escenario}\t{}\t{}\t{}\t{}\t{expansions}\t{execution_time}", start.0, start.1, goal.0, goal.1);
+    if let Some((real, sin_open, sin_ambas)) = resta {
+        header.push_str(COLUMNAS_RESTA);
+        fila.push_str(&format!("\t{real}\t{sin_open}\t{sin_ambas}"));
     }
+    if let Some((open, closed)) = traza {
+        header.push_str(COLUMNAS_TRAZA);
+        fila.push_str(&format!("\t{open}\t{closed}"));
+    }
+    agregar_fila(ruta, &header, &fila);
 }
 
 //agrega una fila al .tsv; si el archivo no existe, lo crea con su encabezado (y su carpeta).
@@ -110,7 +116,7 @@ fn agregar_fila(mut ruta: String, header: &str, fila: &str) {
 // ---- pipeline del closed (create_stat_file, usada por test_astar_correctnes y test_one_map)
 // columnas del .tsv, en el mismo orden que se escriben las filas.
 // path va al final a proposito: es la unica de ancho variable.
-const HEADER_CLOSED: &str = "start_x\tstart_y\tgoal_x\tgoal_y\texpected_distance\tactual_distance\tpath_len\texpansions\tgenerated\topen_nodes\tclose_nodes\topen_node_bytes\tclose_node_bytes\topen_bytes\tclose_bytes\texecution_time\tclosed_get_ns\tclosed_insert_ns\tclosed_gets\tclosed_inserts\tpath";
+const HEADER_CLOSED: &str = "start_x\tstart_y\tgoal_x\tgoal_y\texpected_distance\tactual_distance\tpath_len\texpansions\tgenerated\topen_nodes\tclose_nodes\topen_node_bytes\tclose_node_bytes\topen_bytes\tclose_bytes\texecution_time\tpath";
 
 pub fn create_stat_file(
     label: &str,
@@ -120,7 +126,6 @@ pub fn create_stat_file(
     expected_distance: f64,
     results: &AStarResults<impl OpenList>,
     execution_time: u128,
-    closed: ClosedStats,
 ) {
     file_name.push_str(".tsv");
     let dir = format!("test_result/{}", label);
@@ -136,7 +141,7 @@ pub fn create_stat_file(
     }
 
     let text_to_write = format!(
-        "{}\t{}\t{}\t{}\t{:.8}\t{:.8}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        "{}\t{}\t{}\t{}\t{:.8}\t{:.8}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         start.0, start.1,
         goal.0, goal.1,
         expected_distance,
@@ -151,10 +156,6 @@ pub fn create_stat_file(
         results.open_bytes,
         results.close_bytes,
         execution_time,
-        closed.get_ns,
-        closed.insert_ns,
-        closed.gets,
-        closed.inserts,
         path_str
     );
 
