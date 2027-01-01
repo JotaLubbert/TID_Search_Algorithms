@@ -82,17 +82,32 @@ pub fn escribir_tiempo(
     //con traza: el tiempo en ns de repetir la traza de la open y la del closed (ver medicion/traza.rs)
     traza: Option<(u128, u128)>,
 ) {
-    let mut header = HEADER_TIEMPO.to_string();
+    let header = encabezado_tiempo(resta.is_some(), traza.is_some());
     let mut fila = format!("{escenario}\t{}\t{}\t{}\t{}\t{expansions}\t{execution_time}", start.0, start.1, goal.0, goal.1);
     if let Some((real, sin_open, sin_ambas)) = resta {
-        header.push_str(COLUMNAS_RESTA);
         fila.push_str(&format!("\t{real}\t{sin_open}\t{sin_ambas}"));
     }
     if let Some((open, closed)) = traza {
-        header.push_str(COLUMNAS_TRAZA);
         fila.push_str(&format!("\t{open}\t{closed}"));
     }
     agregar_fila(ruta, &header, &fila);
+}
+
+//el encabezado de los .tsv de tiempo, según qué mediciones lleva. Lo usa también el reinicio para
+//comprobar que una corrida se relanza con el mismo modo con que empezó
+pub fn encabezado_tiempo(resta: bool, traza: bool) -> String {
+    let mut header = HEADER_TIEMPO.to_string();
+    if resta {
+        header.push_str(COLUMNAS_RESTA);
+    }
+    if traza {
+        header.push_str(COLUMNAS_TRAZA);
+    }
+    header
+}
+
+pub fn encabezado_busqueda() -> String {
+    HEADER_BUSQUEDA.to_string()
 }
 
 //agrega una fila al .tsv; si el archivo no existe, lo crea con su encabezado (y su carpeta).
@@ -185,7 +200,11 @@ pub fn comprimir_tsv(base: &str) {
     let salida = File::create(&tmp).unwrap_or_else(|e| panic!("no se pudo crear {tmp}: {e}"));
     let mut codificador = GzEncoder::new(salida, Compression::default());
     io::copy(&mut entrada, &mut codificador).unwrap_or_else(|e| panic!("no se pudo comprimir {plano}: {e}"));
-    codificador.finish().unwrap_or_else(|e| panic!("no se pudo terminar {tmp}: {e}"));
+    let archivo = codificador.finish().unwrap_or_else(|e| panic!("no se pudo terminar {tmp}: {e}"));
+    //en un disco de red, un error de escritura (cuota, disco lleno) puede aparecer recién al cerrar, y
+    //Rust ignora los errores al cerrar: sync_all los hace aparecer antes de borrar el plano
+    archivo.sync_all().unwrap_or_else(|e| panic!("no se pudo guardar {tmp}: {e}"));
+    drop(archivo);
     fs::rename(&tmp, &gz).unwrap_or_else(|e| panic!("no se pudo renombrar {tmp}: {e}"));
     fs::remove_file(&plano).unwrap_or_else(|e| panic!("no se pudo borrar {plano}: {e}"));
 }
@@ -202,6 +221,19 @@ pub fn lineas_tsv(base: &str) -> Option<usize> {
     //un gz cortado no se puede leer entero: cuenta como incompleto
     GzDecoder::new(archivo).read_to_end(&mut bytes).ok()?;
     Some(contar(&bytes))
+}
+
+//la primera línea (el encabezado) de base.tsv o base.tsv.gz; None si no existe o no se puede leer.
+//Del .gz descomprime solo lo necesario
+pub fn encabezado_tsv(base: &str) -> Option<String> {
+    let mut linea = String::new();
+    if let Ok(archivo) = File::open(format!("{base}.tsv")) {
+        io::BufRead::read_line(&mut io::BufReader::new(archivo), &mut linea).ok()?;
+    } else {
+        let archivo = File::open(format!("{base}.tsv.gz")).ok()?;
+        io::BufRead::read_line(&mut io::BufReader::new(GzDecoder::new(archivo)), &mut linea).ok()?;
+    }
+    Some(linea.trim_end_matches(['\n', '\r']).to_string())
 }
 
 //borra base.tsv y base.tsv.gz (y un .tmp huérfano), para rehacer un mapa

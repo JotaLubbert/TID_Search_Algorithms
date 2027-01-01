@@ -119,19 +119,63 @@ struct Pasadas {
     traza_closed: u128,
 }
 
-//carpetas que escribe una corrida en `salida` con ese modo (las que revisa mapa_pendiente): la corrida
-//completa escribe también las búsquedas; las otras, solo sus tiempos
-fn carpetas_de(modo: Modo, salida: &str) -> Vec<String> {
+//carpetas que escribe una corrida en `salida` con ese modo (las que revisa mapa_pendiente), cada una
+//con el encabezado que tienen sus .tsv: la corrida completa escribe también las búsquedas; las otras,
+//solo sus tiempos, con las columnas de su medición
+fn carpetas_de(modo: Modo, salida: &str) -> Vec<(String, String)> {
+    let tiempos = (salida.to_string(), escritura::encabezado_tiempo(modo.con_resta(), modo.con_traza()));
     match modo {
-        Modo::Completa => vec![BUSQUEDAS.to_string(), salida.to_string()],
-        Modo::SoloBusqueda | Modo::Resta | Modo::Traza | Modo::Ambos => vec![salida.to_string()],
+        Modo::Completa => vec![(BUSQUEDAS.to_string(), escritura::encabezado_busqueda()), tiempos],
+        Modo::SoloBusqueda | Modo::Resta | Modo::Traza | Modo::Ambos => vec![tiempos],
     }
+}
+
+//Al relanzar, lo ya escrito tiene que ser del mismo modo: si no, la corrida seguiría agregando mapas
+//con otras columnas, o daría por terminada una corrida de otro modo. Revisa el encabezado de cada .tsv
+//(plano o .tsv.gz) de estas estructuras en estas carpetas y, si alguno no es el del modo, detiene el
+//programa sin borrar nada. Se llama antes de tomar el candado (o, con `candado`, lo suelta antes de salir)
+fn revisar_modo(carpetas: &[(String, String)], nombres: &[String], candado: Option<&str>) {
+    for (carpeta, esperado) in carpetas {
+        for nombre in nombres {
+            let Ok(colecciones) = fs::read_dir(format!("{carpeta}/{nombre}")) else { continue };
+            for coleccion in colecciones.flatten().filter(|c| c.path().is_dir()) {
+                let Ok(archivos) = fs::read_dir(coleccion.path()) else { continue };
+                for archivo in archivos.flatten() {
+                    let ruta = archivo.path().to_string_lossy().into_owned();
+                    let Some(base) = ruta.strip_suffix(".tsv.gz").or_else(|| ruta.strip_suffix(".tsv")) else { continue };
+                    if let Some(encabezado) = escritura::encabezado_tsv(base)
+                        && encabezado != *esperado
+                    {
+                        detener(&format!("{ruta} es de otro modo (sus columnas no son las de este). Relanza con el mismo --modo con que empezó o usa otra --salida"), candado);
+                    }
+                }
+            }
+        }
+    }
+}
+
+//true si la corrida ya terminó (existe su marca) con este modo; si terminó con otro, detiene el programa
+fn terminada(marca: &str, modo: Modo) -> bool {
+    let Ok(contenido) = fs::read_to_string(marca) else { return false };
+    //la marca empieza con el modo, p. ej. "Resta, 2 h 05 min desde el último lanzamiento"
+    if !contenido.starts_with(&format!("{modo:?},")) {
+        detener(&format!("{marca} es de una corrida con otro modo ({}). Usa el mismo --modo u otra --salida", contenido.trim()), None);
+    }
+    true
+}
+
+fn detener(mensaje: &str, candado: Option<&str>) -> ! {
+    if let Some(candado) = candado {
+        let _ = fs::remove_file(candado);
+    }
+    eprintln!("ERROR: {mensaje}");
+    std::process::exit(1);
 }
 
 //true si a este mapa le falta algo en alguna estructura, en alguna de las `carpetas` que escribe la
 //corrida. Un mapa a medias (la corrida se cortó mientras se escribía) se borra entero, en todas las
 //estructuras y esas carpetas, para correrlo de nuevo: así, al relanzar, la corrida sigue donde iba
-fn mapa_pendiente(carpetas: &[String], nombres: &[String], destino: &str, escenarios: usize) -> bool {
+fn mapa_pendiente(carpetas: &[(String, String)], nombres: &[String], destino: &str, escenarios: usize) -> bool {
     if mapa_completo(carpetas, nombres, destino, escenarios) {
         //un .tsv plano completo (la corrida se cortó justo al comprimirlo) se comprime ahora
         for base in bases_mapa(carpetas, nombres, destino) {
@@ -146,16 +190,16 @@ fn mapa_pendiente(carpetas: &[String], nombres: &[String], destino: &str, escena
 }
 
 //como mapa_pendiente, pero sin borrar ni comprimir nada (lo usa estimar)
-fn mapa_completo(carpetas: &[String], nombres: &[String], destino: &str, escenarios: usize) -> bool {
+fn mapa_completo(carpetas: &[(String, String)], nombres: &[String], destino: &str, escenarios: usize) -> bool {
     //el encabezado más una fila por escenario, cada una terminada en salto de línea. Vale el .tsv plano
     //o el .tsv.gz
     bases_mapa(carpetas, nombres, destino).iter().all(|base| escritura::lineas_tsv(base) == Some(escenarios + 1))
 }
 
 //los .tsv de este mapa en cada carpeta y estructura, sin la extensión (pueden estar planos o en .tsv.gz)
-fn bases_mapa(carpetas: &[String], nombres: &[String], destino: &str) -> Vec<String> {
+fn bases_mapa(carpetas: &[(String, String)], nombres: &[String], destino: &str) -> Vec<String> {
     carpetas.iter()
-        .flat_map(|carpeta| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}")))
+        .flat_map(|(carpeta, _)| nombres.iter().map(move |e| format!("{carpeta}/{e}/{destino}")))
         .collect()
 }
 
@@ -202,7 +246,7 @@ fn listar_mapas(coleccion: Option<&str>) -> Vec<MapaScen> {
 //Se salta los mapas que ya están completos en `carpetas` y anota el avance en `progreso` (la ruta del
 //archivo). Con `coleccion` recorre solo esa colección (puede ser una de EXCLUIDAS); sin ella, todas
 //menos las EXCLUIDAS
-fn recorrer_escenarios(map: &mut CustomMap, progreso: &str, coleccion: Option<&str>, carpetas: &[String], nombres: &[String], mut correr: impl FnMut(&CustomMap, MapStats, &str, usize)) {
+fn recorrer_escenarios(map: &mut CustomMap, progreso: &str, coleccion: Option<&str>, carpetas: &[(String, String)], nombres: &[String], mut correr: impl FnMut(&CustomMap, MapStats, &str, usize)) {
     let inicio = Instant::now();
     if let Some(carpeta) = Path::new(progreso).parent() {
         fs::create_dir_all(carpeta).expect("no se pudo crear la carpeta de la corrida");
@@ -443,11 +487,18 @@ fn nodo() -> String {
 //carpeta; al relanzar el programa se salta las terminadas y sigue la que quedó a medias desde el
 //mapa en que iba
 pub fn correr_corridas(map: &mut CustomMap) {
+    let nombres: Vec<String> = estructuras().iter().map(|e| e.to_string()).collect();
+    for &(carpeta, modo) in CORRIDAS {
+        let salida = format!("{RESULTADOS}/{carpeta}");
+        if !terminada(&format!("{salida}/TERMINADA"), modo) {
+            revisar_modo(&carpetas_de(modo, &salida), &nombres, None);
+        }
+    }
     tomar_candado(CANDADO);
     for &(carpeta, modo) in CORRIDAS {
         let salida = format!("{RESULTADOS}/{carpeta}");
         let marca = format!("{salida}/TERMINADA");
-        if Path::new(&marca).exists() {
+        if terminada(&marca, modo) {
             println!("Corrida {carpeta}: ya estaba terminada");
             continue;
         }
@@ -491,6 +542,7 @@ macro_rules! correr_pares {
         let modo: Modo = $modo;
         let carpetas = carpetas_de(modo, salida);
         let nombres: Vec<String> = vec![$(nombre_combo::<$o, $c>()),+];
+        revisar_modo(&carpetas, &nombres, Some(CANDADO));
         recorrer_escenarios($map, &format!("{salida}/progreso.txt"), None, &carpetas, &nombres, |map, stats, destino, escenario| {
             $( run_map_struct_save::<$o, $c>(map, stats, destino, escenario, salida, modo, &nombre_combo::<$o, $c>(), BUSQUEDAS); )+
         });
@@ -503,7 +555,7 @@ pub fn correr_combinaciones(map: &mut CustomMap, carpeta: &str, modo: Modo) {
     tomar_candado(CANDADO);
     let salida = format!("{RESULTADOS}/{carpeta}");
     let marca = format!("{salida}/TERMINADA");
-    if Path::new(&marca).exists() {
+    if terminada(&marca, modo) {
         println!("Combinaciones {carpeta}: ya estaban terminadas");
         let _ = fs::remove_file(CANDADO);
         return;
@@ -609,15 +661,16 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
     let carpeta = format!("{salida}/{nombre}");
     let sufijo = args.coleccion.as_ref().map_or(String::new(), |c| format!("_{c}"));
     let marca = format!("{carpeta}/TERMINADA{sufijo}");
-    if Path::new(&marca).exists() {
+    if terminada(&marca, args.mode) {
         println!("{nombre}{sufijo}: ya estaba terminada ({marca})");
         return;
     }
+    let carpetas = carpetas_de(args.mode, &salida);
+    revisar_modo(&carpetas, std::slice::from_ref(&nombre), None);
     let candado = format!("{carpeta}/EN_CURSO{sufijo}");
     tomar_candado(&candado);
     println!("Combinación {nombre} ({:?}) en {carpeta}", args.mode);
 
-    let carpetas = carpetas_de(args.mode, &salida);
     let inicio = Instant::now();
     recorrer_escenarios(map, &format!("{carpeta}/progreso{sufijo}.txt"), args.coleccion.as_deref(), &carpetas, &[nombre.clone()],
         |map, stats, destino, escenario| {
@@ -638,7 +691,7 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
 //temporal que se borra al final (así el costo de escribir, que en un disco de red puede pesar, también
 //entra). Del tiempo de cada pasada sale lo que costaría cada modo (ver costos).
 //Tiempo de un mapa = lo que tardó cargarlo + promedio de su muestra × escenarios que se corren + lo que
-//tardaría comprimir sus .tsv al terminar.
+//tardaría comprimir sus .tsv al terminar (ver medir_compresion).
 //El margen es ±2 errores estándar, sumando la varianza de la muestra de cada mapa; con escenarios
 //repartidos parejo la estimación suele ser mejor que ese margen.
 //Antes de medir, CALENTAMIENTO segundos de búsquedas que no cuentan: una CPU recién desocupada corre
@@ -650,6 +703,31 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
 //muestra); con --coleccion llevan su nombre. scripts/resumir-estimacion.py suma las combinaciones
 const CALENTAMIENTO: std::time::Duration = std::time::Duration::from_secs(30);
 const MODOS_ESTIMADOS: [&str; 4] = ["solo-busqueda", "resta", "traza", "ambos"];
+
+//al terminar un mapa la corrida comprime sus .tsv. Para medirlo se arma, junto al .tsv de la muestra
+//(`base`), uno de prueba con sus filas repetidas hasta `escenarios`, el tamaño que tendría el de verdad,
+//y se cronometra comprimirlo entero (incluidos crear, renombrar y borrar, que pasan una vez por mapa)
+fn medir_compresion(base: &str, escenarios: usize) -> f64 {
+    let Ok(texto) = fs::read_to_string(format!("{base}.tsv")) else { return 0.0 };
+    let mut lineas = texto.lines();
+    let Some(encabezado) = lineas.next() else { return 0.0 };
+    let filas: Vec<&str> = lineas.filter(|l| !l.is_empty()).collect();
+    if filas.is_empty() {
+        return 0.0;
+    }
+    let prueba = format!("{base}-comprimir");
+    let mut contenido = format!("{encabezado}\n");
+    for fila in filas.iter().cycle().take(escenarios) {
+        contenido.push_str(fila);
+        contenido.push('\n');
+    }
+    fs::write(format!("{prueba}.tsv"), contenido).expect("no se pudo escribir el .tsv de prueba de la estimación");
+    let t = Instant::now();
+    escritura::comprimir_tsv(&prueba);
+    let segundos = t.elapsed().as_secs_f64();
+    escritura::borrar_tsv(&prueba);
+    segundos
+}
 
 //segundos que costaría un escenario en cada modo de MODOS_ESTIMADOS, a partir de sus pasadas en
 //Modo::Ambos y de lo que tardó entero (`total`). Lo que no es pasada (escribir la fila, comprobar las
@@ -700,6 +778,8 @@ fn estimar<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments, mue
     let sufijo = args.coleccion.as_ref().map_or(String::new(), |c| format!("_{c}"));
     //dentro de la salida, para escribir en el mismo disco que la corrida real; mapa_pendiente nunca
     //mira esta carpeta
+    //lo ya escrito tiene que ser del modo pedido, igual que al relanzar la corrida
+    revisar_modo(&carpetas, std::slice::from_ref(&nombre), None);
     let temporal = format!("{salida}/.estimar-{nombre}{sufijo}-{}", std::process::id());
     let busquedas = format!("{temporal}/busquedas");
     println!("Estimando {nombre} en {}, con hasta {muestra} escenarios por mapa", nodo());
@@ -773,13 +853,7 @@ fn estimar<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments, mue
             agregar(&de_muestra, format!("{coleccion}\t{map_name}\t{escenario}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 p.expansiones, p.limpia, p.real, p.sin_open, p.sin_ambas, p.grabar_traza, p.traza_open, p.traza_closed, (total * 1e9) as u128));
         }
-        //al terminar un mapa la corrida comprime sus .tsv: se mide comprimir el de la muestra y se escala
-        //a las filas que tendría el de verdad (el primer mapa tiene además las filas del calentamiento)
-        let base = format!("{temporal}/{nombre}/{destino}");
-        let filas = escritura::lineas_tsv(&base).unwrap_or(1).saturating_sub(1).max(1);
-        let t = Instant::now();
-        escritura::comprimir_tsv(&base);
-        let comprimir = t.elapsed().as_secs_f64() * n as f64 / filas as f64;
+        let comprimir = medir_compresion(&format!("{temporal}/{nombre}/{destino}"), n);
         let mut mapa = Estimado { mapas: 1, escenarios: n, ..Estimado::default() };
         for m in 0..4 {
             let promedio = tiempos[m].iter().sum::<f64>() / k as f64;

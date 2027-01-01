@@ -32,8 +32,9 @@ pub fn read_args() -> Arguments {
         if flag == "--estimar" {
             let muestra = args.next_if(|valor| valor.parse::<usize>().is_ok())
                 .map_or(MUESTRA_POR_DEFECTO, |valor| valor.parse().unwrap());
-            if muestra == 0 {
-                error("--estimar necesita al menos 1 escenario por mapa");
+            //con uno solo no hay cómo calcular el margen
+            if muestra < 2 {
+                error("--estimar necesita al menos 2 escenarios por mapa");
             }
             estimar = Some(muestra);
             continue;

@@ -5,6 +5,12 @@ por mapa y, para cada modo, los segundos estimados y su varianza. Este script lo
 colección, y muestra el tiempo total de CPU de la corrida completa (una copia del programa por
 combinación) y, con --trabajos, cuánto tardaría con esa cantidad de trabajos en paralelo.
 
+Si un mapa de una combinación aparece en más de una estimación (por ejemplo, una completa y otra con
+--coleccion), se usa la más reciente. Avisa de las combinaciones a las que les faltan mapas que sí
+tienen otras (una estimación que se cortó), porque su total sale corto.
+El margen supone que los errores de todas las combinaciones van en la misma dirección en cada mapa
+(todas se estiman con los mismos escenarios), así que es conservador.
+
 Uso: python scripts/resumir-estimacion.py <carpeta> [--trabajos N]
      (<carpeta> es la de --salida, dentro de test_result/)
 Solo usa la librería estándar.
@@ -38,30 +44,59 @@ def main():
     args = parser.parse_args()
 
     raiz = os.path.join("test_result", args.carpeta)
-    archivos = sorted(glob.glob(os.path.join(raiz, "*", "estimacion*.tsv")))
-    archivos = [a for a in archivos if "estimacion_muestra" not in os.path.basename(a)]
+    archivos = glob.glob(os.path.join(raiz, "*", "estimacion*.tsv"))
+    archivos = [a for a in archivos if not os.path.basename(a).startswith("estimacion_muestra")]
     if not archivos:
         raise SystemExit(f"no hay estimaciones en {raiz}/*/estimacion*.tsv")
 
-    # por colección y modo: segundos y varianza, sumados sobre combinaciones
+    # (combinación, colección, mapa) -> fila. Los archivos van del más antiguo al más reciente, así que
+    # un mapa repetido se queda con la estimación más reciente
+    filas = {}
+    for archivo in sorted(archivos, key=os.path.getmtime):
+        combo = os.path.basename(os.path.dirname(archivo))
+        with open(archivo, newline="") as f:
+            for n, fila in enumerate(csv.DictReader(f, delimiter="\t"), start=2):
+                try:
+                    valores = [(float(fila[f"{m}_s"]), float(fila[f"{m}_var"])) for m in MODOS]
+                    escenarios = int(fila["escenarios"])
+                except (TypeError, ValueError, KeyError):
+                    # una fila cortada (la estimación se detuvo mientras escribía)
+                    print(f"aviso: se ignora la línea {n} de {archivo}, está incompleta")
+                    continue
+                filas[(combo, fila["coleccion"], fila["mapa"])] = (escenarios, valores)
+    if not filas:
+        raise SystemExit(f"las estimaciones de {raiz} no tienen mapas (¿la corrida ya estaba completa?)")
+
+    # combinaciones a las que les faltan mapas que sí tienen otras
+    por_combo_mapas = defaultdict(set)
+    for combo, col, mapa in filas:
+        por_combo_mapas[combo].add((col, mapa))
+    todos = set().union(*por_combo_mapas.values())
+    for combo in sorted(por_combo_mapas):
+        faltan = todos - por_combo_mapas[combo]
+        if faltan:
+            print(f"aviso: a {combo} le faltan {len(faltan)} de {len(todos)} mapas (¿su estimación se cortó?); su total sale corto")
+
+    # por colección y modo: segundos sumados sobre combinaciones y mapas. Para el margen, en cada mapa se
+    # suman las desviaciones de las combinaciones (errores en la misma dirección) y recién entonces se
+    # suman las varianzas de los mapas, que sí son independientes entre sí
     segundos = defaultdict(lambda: [0.0] * len(MODOS))
-    varianza = defaultdict(lambda: [0.0] * len(MODOS))
+    desv_mapa = defaultdict(lambda: [0.0] * len(MODOS))
     mapas = defaultdict(set)
     escenarios = defaultdict(int)
     # por combinación: segundos de cada modo (para el tiempo de reloj, que depende de la más lenta)
     por_combo = defaultdict(lambda: [0.0] * len(MODOS))
-    for archivo in archivos:
-        combo = os.path.basename(os.path.dirname(archivo))
-        with open(archivo, newline="") as f:
-            for fila in csv.DictReader(f, delimiter="\t"):
-                col = fila["coleccion"]
-                mapas[col].add(fila["mapa"])
-                escenarios[col] += int(fila["escenarios"])
-                for i, modo in enumerate(MODOS):
-                    s = float(fila[f"{modo}_s"])
-                    segundos[col][i] += s
-                    varianza[col][i] += float(fila[f"{modo}_var"])
-                    por_combo[combo][i] += s
+    for (combo, col, mapa), (n_esc, valores) in filas.items():
+        mapas[col].add(mapa)
+        escenarios[col] += n_esc
+        for i, (s, v) in enumerate(valores):
+            segundos[col][i] += s
+            desv_mapa[(col, mapa)][i] += math.sqrt(v)
+            por_combo[combo][i] += s
+    varianza = defaultdict(lambda: [0.0] * len(MODOS))
+    for (col, _), desv in desv_mapa.items():
+        for i, d in enumerate(desv):
+            varianza[col][i] += d * d
 
     combos = len(por_combo)
     print(f"{combos} combinaciones estimadas en {raiz}")
