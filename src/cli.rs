@@ -89,7 +89,8 @@ fn ayuda() {
     println!("  --open        {}", nombres_open().join(", "));
     println!("  --closed      {}", nombres_closed().join(", "));
     println!("  --modo        resta (por defecto: tiempo total, de la open y del closed por resta), traza (lo mismo por");
-    println!("                traza), ambos (resta y traza), solo-busqueda, completa");
+    println!("                traza), ambos (resta y traza), solo-busqueda (solo el tiempo total), completa. Todos");
+    println!("                menos solo-busqueda guardan también la búsqueda: camino, expansiones y memoria");
     println!("  --coleccion   una subcarpeta de test_data/ (ej. Starcraft); por defecto todas");
     println!("  --estimar     no corre la corrida: corre n escenarios de cada mapa pendiente (por defecto {MUESTRA_POR_DEFECTO}) con todas");
     println!("                las pasadas y estima cuánto tardaría cada modo en esta máquina. Deja el detalle en");
