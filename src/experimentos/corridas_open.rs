@@ -721,9 +721,17 @@ fn correr<O: OpenList, C: ClosedSet>(map: &mut CustomMap, args: &Arguments) {
 const CALENTAMIENTO: std::time::Duration = std::time::Duration::from_secs(30);
 const MODOS_ESTIMADOS: [&str; 4] = ["solo-busqueda", "resta", "traza", "ambos"];
 
-//al terminar un mapa la corrida comprime sus .tsv. Para medirlo se arma, junto al .tsv de la muestra
-//(`base`), uno de prueba con sus filas repetidas hasta `escenarios`, el tamaño que tendría el de verdad,
-//y se cronometra comprimirlo entero (incluidos crear, renombrar y borrar, que pasan una vez por mapa)
+//filas, como máximo, del .tsv de prueba de medir_compresion
+const FILAS_COMPRESION: usize = 1000;
+
+//al terminar un mapa la corrida comprime sus .tsv (enteros: esto solo cambia la estimación). Para
+//medirlo se arma, junto al .tsv de la muestra (`base`), uno de prueba con sus filas repetidas hasta
+//`escenarios`, el tamaño que tendría el de verdad, y se cronometra comprimirlo (incluidos crear,
+//renombrar y borrar, que pasan una vez por mapa). Con más de FILAS_COMPRESION escenarios se arma con
+//FILAS_COMPRESION filas y el tiempo se escala a `escenarios`: comprimir tarda en proporción a lo que
+//se comprime, y armar el archivo entero (en Mazes, cientos de MB por mapa) hacía que la estimación
+//tardara más en esto que en las búsquedas. Lo de una vez por mapa también queda escalado, así que en
+//los mapas grandes la estimación sale un poco alta
 fn medir_compresion(base: &str, escenarios: usize) -> f64 {
     let Ok(texto) = fs::read_to_string(format!("{base}.tsv")) else { return 0.0 };
     let mut lineas = texto.lines();
@@ -732,9 +740,10 @@ fn medir_compresion(base: &str, escenarios: usize) -> f64 {
     if filas.is_empty() {
         return 0.0;
     }
+    let armadas = escenarios.min(FILAS_COMPRESION);
     let prueba = format!("{base}-comprimir");
     let mut contenido = format!("{encabezado}\n");
-    for fila in filas.iter().cycle().take(escenarios) {
+    for fila in filas.iter().cycle().take(armadas) {
         contenido.push_str(fila);
         contenido.push('\n');
     }
@@ -743,7 +752,7 @@ fn medir_compresion(base: &str, escenarios: usize) -> f64 {
     escritura::comprimir_tsv(&prueba);
     let segundos = t.elapsed().as_secs_f64();
     escritura::borrar_tsv(&prueba);
-    segundos
+    segundos * escenarios as f64 / armadas as f64
 }
 
 //segundos que costaría un escenario en cada modo de MODOS_ESTIMADOS, a partir de sus pasadas en
